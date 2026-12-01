@@ -38,6 +38,12 @@ test("map layer controls and shortcuts are valid", () => {
   assert.deepEqual(missing, []);
 });
 
+test("official traffic road layer is enabled and refreshable", () => {
+  assert.match(html, /data-layer="roads" checked/);
+  assert.match(app, /if\(state\.layers\.roads\)loadRoadLayer\(\)/);
+  assert.match(app, /if\(state\.layers\.roads\)tasks\.push\(loadRoadLayer\(\)\)/);
+});
+
 test("new data-health and official-air panels have render targets", () => {
   assert.match(html, /id="source-health-list"/);
   assert.match(html, /id="official-air-list"/);
