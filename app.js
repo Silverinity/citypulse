@@ -165,7 +165,14 @@
   }
 
   function selectPoint(point) {
+    if (selectedPoint && selectedPoint.marker) {
+      selectedPoint.marker.setStyle({ radius: 4.1, weight: 1.15, fillOpacity: 0.92 });
+    }
     selectedPoint = point;
+    if (point.marker) {
+      point.marker.setStyle({ radius: 7, weight: 2, fillOpacity: 1 });
+      point.marker.bringToFront();
+    }
     $("empty-selection").hidden = true;
     $("selection-content").hidden = false;
     $("selected-id").textContent = "ID " + point.id;
@@ -218,12 +225,15 @@
       }
       const marker = createMarker(point);
       marker.addTo(trafficLayer);
+      if (point === selectedPoint) marker.setStyle({ radius: 7, weight: 2, fillOpacity: 1 });
       visible += 1;
     });
     $("visible-count").querySelector("b").textContent = visible.toLocaleString("en-GB");
-    if (selectedPoint && !activeFilters.has(selectedPoint.level)) {
+    if (selectedPoint && (!activeFilters.has(selectedPoint.level) || !isVisibleBySearch(selectedPoint))) {
+      selectedPoint = null;
       $("empty-selection").hidden = false;
       $("selection-content").hidden = true;
+      $("selected-id").textContent = "—";
     }
   }
 
@@ -394,8 +404,15 @@
   $("sensor-search").addEventListener("keydown", event => {
     if (event.key !== "Enter") return;
     const query = event.currentTarget.value.trim().toLocaleLowerCase();
+    if (!query) return;
     const match = points.find(point => point.name.toLocaleLowerCase().includes(query) || point.id.toLocaleLowerCase() === query);
     if (match) {
+      if (!activeFilters.has(match.level)) {
+        activeFilters.add(match.level);
+        const checkbox = document.querySelector('[data-filter="' + match.level + '"]');
+        if (checkbox) checkbox.checked = true;
+        renderMarkers();
+      }
       map.flyTo(match.coordinates, 16, { duration: 0.7 });
       window.setTimeout(() => selectPoint(match), 750);
     }
