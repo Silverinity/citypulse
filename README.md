@@ -28,6 +28,7 @@ It is not an official service, navigation system or source of emergency informat
 - A CityPulse condition index with its calculation explained below.
 - District comparisons and high-intensity sensor rankings.
 - Local history charts for road load, congestion share, European AQI and temperature.
+- A rush-hour profile showing average road load by Madrid-local hour, based on observations collected by this browser.
 - Traffic playback from snapshots collected by this browser.
 - A basic local trend indicator after enough observations have accumulated.
 - Route alternatives using public geocoding and routing services, ranked with an indicative corridor-pressure estimate from nearby valid traffic sensors. The route duration remains a routing estimate, not live-traffic navigation.
