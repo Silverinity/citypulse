@@ -3,207 +3,102 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f4f4ef">
-  <meta name="description" content="An independent view of Madrid's traffic, built with real-time open data from the city.">
-  <title>CityPulse — Madrid traffic, clearly.</title>
-  <link rel="preconnect" href="https://unpkg.com">
-  <link rel="preconnect" href="https://tile.openstreetmap.org">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <meta name="theme-color" content="#f3f4f0">
+  <meta name="description" content="CityPulse brings Madrid's live mobility, environment and city data together in one independent dashboard.">
+  <title>CityPulse — Madrid, in motion</title>
+  <link rel="preconnect" href="https://unpkg.com"><link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar">
-      <a class="brand" href="#" aria-label="CityPulse home">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        <span class="brand-name">citypulse</span>
-        <span class="brand-divider"></span>
-        <span class="brand-place">MADRID</span>
-      </a>
-      <div class="topbar-right">
-        <div class="connection"><span class="connection-dot" id="connection-dot"></span><span id="data-status">CONNECTING TO CITY DATA</span></div>
-        <span class="topbar-separator"></span>
-        <span class="retrieved" id="updated-at">NOT YET UPDATED</span>
-        <button class="refresh-button" id="refresh-button" type="button" aria-label="Refresh traffic data" title="Refresh traffic data"><span>↻</span><span class="refresh-label">Refresh</span></button>
+<div class="app-shell">
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="CityPulse home"><span class="brand-mark"><i></i><i></i><i></i><i></i></span><span class="brand-name">citypulse</span><span class="brand-divider"></span><span class="brand-place">MADRID</span></a>
+    <nav class="main-nav" aria-label="Main navigation">
+      <button class="nav-tab active" data-view="overview">Overview</button><button class="nav-tab" data-view="map">Map</button><button class="nav-tab" data-view="analytics">Analytics</button><button class="nav-tab" data-view="explore">Explore</button>
+    </nav>
+    <div class="topbar-right"><span class="connection-dot" id="connection-dot"></span><span id="data-status">CONNECTING</span><span class="topbar-separator"></span><span class="retrieved" id="updated-at">NOT YET UPDATED</span><button class="refresh-button" id="refresh-all" title="Refresh available data">↻ <span>Refresh</span></button><button class="icon-button settings-open" id="settings-open" aria-label="Settings" title="Settings">⚙</button></div>
+  </header>
+
+  <main>
+    <section class="page-intro">
+      <div><p class="eyebrow"><span class="eyebrow-line"></span> AN INDEPENDENT VIEW OF THE CAPITAL</p><h1>Madrid, <em>in motion.</em></h1><p class="intro-text">A live picture of how the city moves, breathes and works, built from public data.</p></div>
+      <div class="intro-side"><span class="intro-side-label">LOCAL TIME IN MADRID</span><strong id="local-time">--:--</strong><span class="intro-side-foot">EUROPE / MADRID</span></div>
+    </section>
+
+    <section class="view-panel active" id="view-overview">
+      <div class="overview-grid">
+        <article class="hero-score card"><div class="card-topline"><span class="section-kicker">CITYPULSE CONDITION INDEX</span><span class="live-tag"><i></i> LIVE INPUTS</span></div><div class="score-main"><strong id="city-score">—</strong><span>/ 100</span><b id="score-label">Waiting for data</b></div><div class="score-track"><i id="score-track-fill"></i></div><p class="muted small" id="score-explanation">An independent indicator calculated from current traffic and environmental measurements. It is not an official city rating.</p><div class="score-components"><span>Traffic <b id="score-traffic">—</b></span><span>Air <b id="score-air">—</b></span><span>Incidents <b id="score-incidents">—</b></span></div></article>
+        <article class="metric-card card"><span class="section-kicker">TRAFFIC SENSORS</span><strong id="metric-sensors">—</strong><span class="metric-caption" id="metric-sensors-sub">Waiting for Madrid feed</span><div class="metric-foot"><span class="status-line" id="traffic-feed-state">Not connected</span><span>~5 min updates</span></div></article>
+        <article class="metric-card card"><span class="section-kicker">AIR QUALITY · CITY MODEL</span><strong id="metric-aqi">—</strong><span class="metric-caption" id="metric-aqi-sub">Air quality index</span><div class="metric-foot"><span id="air-feed-state">Not connected</span><span id="air-updated">—</span></div></article>
+        <article class="metric-card card"><span class="section-kicker">WEATHER</span><strong id="metric-temperature">—</strong><span class="metric-caption" id="metric-weather-sub">Current conditions</span><div class="metric-foot"><span id="weather-feed-state">Not connected</span><span id="weather-wind">—</span></div></article>
       </div>
-    </header>
 
-    <main>
-      <section class="page-intro">
-        <div>
-          <p class="eyebrow"><span class="eyebrow-line"></span> A LIVE LOOK AT THE CITY</p>
-          <h1>Madrid, <em>in motion.</em></h1>
-          <p class="intro-text">Traffic conditions across the capital, using measurements published by Madrid City Council.</p>
-        </div>
-        <div class="intro-side">
-          <span class="intro-side-label">LOCAL TIME IN MADRID</span>
-          <strong id="local-time">--:--</strong>
-          <span class="intro-side-foot">CENTRAL EUROPEAN TIME</span>
-        </div>
-      </section>
-
-      <section class="overview-strip" aria-label="Traffic overview">
-        <div class="overview-item overview-primary">
-          <span class="overview-label">MEASUREMENT POINTS</span>
-          <strong id="sensor-total">—</strong>
-          <span class="overview-caption">located on the map</span>
-        </div>
-        <div class="overview-item">
-          <span class="overview-label">AVERAGE TRAFFIC LOAD</span>
-          <strong id="average-load">—<small>%</small></strong>
-          <span class="overview-caption">of road capacity indicator</span>
-        </div>
-        <div class="overview-item">
-          <span class="overview-label">VEHICLES PER HOUR</span>
-          <strong id="average-intensity">—</strong>
-          <span class="overview-caption">average at measured points</span>
-        </div>
-        <div class="overview-item overview-time">
-          <span class="overview-label">DATA FREQUENCY</span>
-          <strong>~5<small> min</small></strong>
-          <span class="overview-caption">published refresh interval</span>
-        </div>
-      </section>
-
-      <section class="workspace" aria-label="Madrid traffic map and details">
-        <div class="map-panel">
-          <div class="map-toolbar">
-            <div class="map-title-group">
-              <span class="section-kicker">TRAFFIC MAP</span>
-              <h2>Greater Madrid</h2>
-            </div>
-            <div class="map-actions">
-              <label class="area-picker"><span class="sr-only">Jump to a district</span>
-                <select id="area-select" aria-label="Jump to an area">
-                  <option value="madrid">Explore an area</option>
-                  <option value="centro">Centro</option><option value="chamberi">Chamberí</option>
-                  <option value="salamanca">Salamanca</option><option value="retiro">Retiro</option>
-                  <option value="chamartin">Chamartín</option><option value="tetuan">Tetuán</option><option value="ciudad-lineal">Ciudad Lineal</option>
-                  <option value="arganzuela">Arganzuela</option><option value="moncloa">Moncloa-Aravaca</option>
-                  <option value="latina">Latina</option><option value="carabanchel">Carabanchel</option>
-                  <option value="usera">Usera</option><option value="vallecas">Puente de Vallecas</option>
-                  <option value="villa-vallecas">Villa de Vallecas</option><option value="moratalaz">Moratalaz</option>
-                  <option value="vicalvaro">Vicálvaro</option><option value="san-blas">San Blas-Canillejas</option>
-                  <option value="hortaleza">Hortaleza</option><option value="fuencarral">Fuencarral-El Pardo</option>
-                  <option value="barajas">Barajas</option><option value="villaverde">Villaverde</option>
-                </select>
-              </label>
-              <div class="base-toggle" role="group" aria-label="Map style">
-                <button class="base-button active" data-base="street" type="button">Street</button>
-                <button class="base-button" data-base="satellite" type="button">Satellite</button>
-              </div>
-              <button class="icon-button" id="reset-view" type="button" aria-label="Reset map view" title="Reset map view">◎</button>
-            </div>
-          </div>
-
-          <div class="map-stage">
-            <div id="map" role="application" aria-label="Interactive map of traffic measurements in Madrid"></div>
-            <div class="map-overlay-top">
-              <label class="map-search"><span class="search-icon">⌕</span><input id="sensor-search" type="search" placeholder="Find a road or sensor" autocomplete="off"><kbd>/</kbd></label>
-              <button class="map-count" id="visible-count" type="button" title="Number of visible measurement points"><span class="count-pulse"></span><b>—</b> points visible</button>
-            </div>
-            <div class="map-legend" aria-label="Traffic condition legend">
-              <span class="legend-heading">TRAFFIC LEVEL</span>
-              <span><i class="legend-dot fluid"></i>Fluid</span>
-              <span><i class="legend-dot slow"></i>Slow</span>
-              <span><i class="legend-dot retentions"></i>Queues</span>
-              <span><i class="legend-dot congested"></i>Congested</span>
-              <span><i class="legend-dot unknown"></i>No reading</span>
-            </div>
-            <div class="map-loading" id="map-loading"><span class="loading-spinner"></span><span>Loading Madrid traffic measurements</span></div>
-          </div>
-          <div class="map-foot">
-            <span id="map-foot-status">WAITING FOR THE CITY DATA FEED</span>
-            <span>MAP DATA © OPENSTREETMAP</span>
-          </div>
-        </div>
-
-        <aside class="detail-panel">
-          <div class="panel-heading">
-            <div><span class="section-kicker">AT A GLANCE</span><h2>City conditions</h2></div>
-            <span class="live-tag"><i></i> LIVE DATA</span>
-          </div>
-          <div class="condition-summary">
-            <div class="condition-summary-head"><span>MEASURED TRAFFIC LEVELS</span><span id="valid-count">— points</span></div>
-            <div class="condition-stack" id="condition-stack">
-              <span class="stack-fluid"></span><span class="stack-slow"></span><span class="stack-retentions"></span><span class="stack-congested"></span><span class="stack-unknown"></span>
-            </div>
-            <div class="condition-list">
-              <div class="condition-row"><span><i class="legend-dot fluid"></i>Fluid</span><b id="fluid-count">—</b></div>
-              <div class="condition-row"><span><i class="legend-dot slow"></i>Slow</span><b id="slow-count">—</b></div>
-              <div class="condition-row"><span><i class="legend-dot retentions"></i>Queues</span><b id="retentions-count">—</b></div>
-              <div class="condition-row"><span><i class="legend-dot congested"></i>Congested</span><b id="congested-count">—</b></div>
-              <div class="condition-row"><span><i class="legend-dot unknown"></i>No reading</span><b id="unknown-count">—</b></div>
-            </div>
-          </div>
-
-          <div class="filter-block">
-            <div class="filter-heading"><span>SHOW ON MAP</span><button id="show-all" type="button">Show all</button></div>
-            <div class="filter-options">
-              <label class="filter-option"><input type="checkbox" data-filter="fluid" checked><i class="filter-swatch fluid"></i><span>Fluid</span></label>
-              <label class="filter-option"><input type="checkbox" data-filter="slow" checked><i class="filter-swatch slow"></i><span>Slow</span></label>
-              <label class="filter-option"><input type="checkbox" data-filter="retentions" checked><i class="filter-swatch retentions"></i><span>Queues</span></label>
-              <label class="filter-option"><input type="checkbox" data-filter="congested" checked><i class="filter-swatch congested"></i><span>Congested</span></label>
-              <label class="filter-option"><input type="checkbox" data-filter="unknown" checked><i class="filter-swatch unknown"></i><span>No reading</span></label>
-            </div>
-          </div>
-
-          <div class="selected-block" id="selected-block">
-            <div class="selected-heading"><span class="section-kicker">SELECTED MEASUREMENT</span><span class="selected-id" id="selected-id">—</span></div>
-            <div class="empty-selection" id="empty-selection">
-              <span class="selection-crosshair">◎</span>
-              <p>Select a point on the map</p>
-              <small>Its latest available traffic reading will appear here.</small>
-            </div>
-            <div class="selection-content" id="selection-content" hidden>
-              <h3 id="selected-name">—</h3>
-              <span class="selected-status" id="selected-status"><i></i><span>—</span></span>
-              <div class="selected-metrics">
-                <div><span>INTENSITY</span><b id="selected-intensity">—</b><small>vehicles / hour</small></div>
-                <div><span>ROAD LOAD</span><b id="selected-load">—</b><small>0–100 indicator</small></div>
-                <div><span>OCCUPANCY</span><b id="selected-occupancy">—</b><small>detector activity</small></div>
-              </div>
-              <p class="selection-footnote" id="selected-footnote">Values are from the selected measurement point.</p>
-            </div>
-          </div>
+      <div class="overview-layout">
+        <section class="card map-card">
+          <div class="section-heading"><div><span class="section-kicker">CITY MAP</span><h2>Explore Madrid</h2></div><button class="text-button" data-go="map">Open full map ↗</button></div>
+          <div class="map-frame"><div id="map-overview" class="map-canvas"></div><div class="map-mini-tools"><button id="overview-map-reset" title="Reset map">◎</button><span id="overview-map-count">Loading map data</span></div></div>
+          <div class="map-under"><div class="legend-inline"><span><i class="legend-dot fluid"></i>Fluid</span><span><i class="legend-dot slow"></i>Slow</span><span><i class="legend-dot retentions"></i>Queues</span><span><i class="legend-dot congested"></i>Congested</span></div><span class="map-credit">© OpenStreetMap</span></div>
+        </section>
+        <aside class="side-stack">
+          <section class="card compact-card"><div class="section-heading"><div><span class="section-kicker">TRAFFIC MIX</span><h2>How roads are moving</h2></div><span class="subtle-tag" id="traffic-valid-count">— readings</span></div><div class="stacked-bar" id="traffic-stack"><i class="stack-fluid"></i><i class="stack-slow"></i><i class="stack-retentions"></i><i class="stack-congested"></i><i class="stack-unknown"></i></div><div class="breakdown-list"><div><span><i class="legend-dot fluid"></i>Fluid</span><b id="fluid-count">—</b></div><div><span><i class="legend-dot slow"></i>Slow</span><b id="slow-count">—</b></div><div><span><i class="legend-dot retentions"></i>Queues</span><b id="retentions-count">—</b></div><div><span><i class="legend-dot congested"></i>Congested</span><b id="congested-count">—</b></div><div><span><i class="legend-dot unknown"></i>No reading</span><b id="unknown-count">—</b></div></div></section>
+          <section class="card compact-card"><div class="section-heading"><div><span class="section-kicker">CITY ACTIVITY</span><h2>Latest changes</h2></div><button class="text-button" data-go="analytics">View timeline</button></div><div id="activity-feed" class="activity-feed"><p class="empty-note">Activity will appear as live sources connect.</p></div></section>
         </aside>
-      </section>
+      </div>
+      <section class="card quick-explore"><div class="section-heading"><div><span class="section-kicker">YOUR CITY, YOUR VIEW</span><h2>Explore by district</h2></div><span class="subtle-tag">21 DISTRICTS</span></div><div class="district-chips" id="district-chips"></div></section>
+    </section>
 
-      <section class="bottom-grid">
-        <article class="insight-card">
-          <div class="bottom-card-heading"><div><span class="section-kicker">CITYWIDE BREAKDOWN</span><h2>Where traffic stands</h2></div><span class="card-unit">SHARE OF MEASUREMENTS</span></div>
-          <div class="distribution" id="distribution">
-            <div class="distribution-row"><span>Fluid</span><div><i class="dist-fluid" id="dist-fluid"></i></div><b id="dist-fluid-value">—</b></div>
-            <div class="distribution-row"><span>Slow</span><div><i class="dist-slow" id="dist-slow"></i></div><b id="dist-slow-value">—</b></div>
-            <div class="distribution-row"><span>Queues</span><div><i class="dist-retentions" id="dist-retentions"></i></div><b id="dist-retentions-value">—</b></div>
-            <div class="distribution-row"><span>Congested</span><div><i class="dist-congested" id="dist-congested"></i></div><b id="dist-congested-value">—</b></div>
-            <div class="distribution-row"><span>No reading</span><div><i class="dist-unknown" id="dist-unknown"></i></div><b id="dist-unknown-value">—</b></div>
-          </div>
-          <p class="card-note">Share is calculated from the measurement points returned by the latest city data request.</p>
-        </article>
-        <article class="insight-card selected-area-card">
-          <div class="bottom-card-heading"><div><span class="section-kicker">EXPLORE MADRID</span><h2>Move around the city</h2></div><span class="card-unit">DISTRICT VIEW</span></div>
-          <div class="district-shortcuts">
-            <button type="button" data-area="centro"><span>01</span><b>Centro</b><i>↗</i></button>
-            <button type="button" data-area="chamartin"><span>02</span><b>Chamartín</b><i>↗</i></button>
-            <button type="button" data-area="retiro"><span>03</span><b>Retiro</b><i>↗</i></button>
-            <button type="button" data-area="vallecas"><span>04</span><b>Vallecas</b><i>↗</i></button>
-          </div>
-          <p class="card-note">Choose an area to move the map. Measurement coverage varies by location.</p>
-        </article>
-      </section>
+    <section class="view-panel" id="view-map">
+      <div class="map-workspace">
+        <section class="card full-map-card">
+          <div class="section-heading map-heading"><div><span class="section-kicker">INTERACTIVE CITY MAP</span><h2 id="map-heading-title">Madrid and its surroundings</h2></div><div class="map-toolbar-actions"><label class="search-control"><span>⌕</span><input id="place-search" placeholder="Search a street, place or sensor" autocomplete="off"><kbd>/</kbd></label><button class="outline-button" id="locate-search">Find</button><select id="district-select" aria-label="Choose district"><option value="">All Madrid</option></select><div class="base-toggle"><button class="base-button active" data-base="street">Street</button><button class="base-button" data-base="satellite">Satellite</button></div></div></div>
+          <div class="map-frame full-map-frame"><div id="map-main" class="map-canvas"></div><div class="map-layer-control"><span class="section-kicker">MAP LAYERS</span><label><input type="checkbox" data-layer="traffic" checked> Traffic sensors</label><label><input type="checkbox" data-layer="roads"> Traffic road lines</label><label><input type="checkbox" data-layer="incidents" checked> Road incidents</label><label><input type="checkbox" data-layer="air"> Air quality stations</label><label><input type="checkbox" data-layer="weather"> Weather stations</label><label><input type="checkbox" data-layer="parking"> Parking locations</label><label><input type="checkbox" data-layer="bikes"> BiciMAD / bike stations</label><label><input type="checkbox" data-layer="transit"> Metro & bus stops</label><label><input type="checkbox" data-layer="cameras"> Traffic camera locations</label><label><input type="checkbox" data-layer="districts"> District boundaries</label></div><div class="map-attribution-note">City data: Madrid Open Data · Basemap © OpenStreetMap</div></div>
+          <div class="map-bottom-row"><div class="legend-inline"><span><i class="legend-dot fluid"></i>Fluid</span><span><i class="legend-dot slow"></i>Slow</span><span><i class="legend-dot retentions"></i>Queues</span><span><i class="legend-dot congested"></i>Congested</span><span><i class="legend-dot unknown"></i>No reading</span></div><span id="map-status">Waiting for map data</span></div>
+        </section>
+        <aside class="card map-inspector"><div class="section-heading"><div><span class="section-kicker">MAP INSPECTOR</span><h2 id="inspector-title">Select a feature</h2></div><button class="icon-button" id="clear-selection" title="Clear selection">×</button></div><div id="inspector-content" class="inspector-content"><div class="inspector-empty"><span>◎</span><p>Choose a sensor, road, station or incident on the map to inspect its latest available information.</p></div></div><div class="inspector-actions"><button class="outline-button" id="save-location" disabled>☆ Save location</button><button class="outline-button" id="alert-location" disabled>＋ Create alert</button></div><div class="saved-locations"><div class="section-kicker">SAVED PLACES</div><div id="saved-list"><p class="empty-note">Your saved locations will appear here.</p></div></div></aside>
+      </div>
+    </section>
 
-      <footer class="footer">
-        <div class="footer-brand"><span class="footer-mark">C</span><span>CITYPULSE <i>·</i> AN INDEPENDENT CITY DATA PROJECT</span></div>
-        <div class="footer-sources"><a href="https://datos.madrid.es/dataset/202087-0-trafico-intensidad" target="_blank" rel="noreferrer">MADRID OPEN DATA ↗</a><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OPENSTREETMAP ↗</a><span>NOT AN OFFICIAL CITY SERVICE</span></div>
-      </footer>
-    </main>
-  </div>
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
-  <script src="app.js"></script>
+    <section class="view-panel" id="view-analytics">
+      <div class="analytics-top"><div><span class="section-kicker">READING THE CITY</span><h2>Patterns, not just points.</h2><p class="muted">Compare the measurements CityPulse has collected and explore how conditions change over time.</p></div><div class="analytics-actions"><select id="history-range"><option value="24">Last 24 hours</option><option value="72">Last 3 days</option><option value="168">Last 7 days</option><option value="720">Last 30 days</option></select><button class="outline-button" id="export-history">Export history CSV</button></div></div>
+      <div class="analytics-grid">
+        <article class="card chart-card wide"><div class="section-heading"><div><span class="section-kicker">TRAFFIC HISTORY</span><h2>City traffic over time</h2></div><span class="subtle-tag" id="history-count">Collecting local history</span></div><div class="chart-wrap"><canvas id="traffic-history-chart"></canvas><div id="history-empty" class="chart-empty">CityPulse starts collecting readings while this page is open. Historical charts become more useful as observations accumulate.</div></div></article>
+        <article class="card chart-card"><div class="section-heading"><div><span class="section-kicker">DISTRICT COMPARISON</span><h2>Traffic by district</h2></div></div><div id="district-comparison" class="comparison-list"><p class="empty-note">Waiting for traffic readings.</p></div></article>
+        <article class="card chart-card"><div class="section-heading"><div><span class="section-kicker">BUSIEST MEASURED AREAS</span><h2>Traffic hotspots</h2></div></div><div id="hotspot-list" class="hotspot-list"><p class="empty-note">Waiting for traffic readings.</p></div></article>
+        <article class="card chart-card wide"><div class="section-heading"><div><span class="section-kicker">CITY ACTIVITY TIMELINE</span><h2>What changed</h2></div><span class="subtle-tag">OBSERVED IN THIS BROWSER</span></div><div id="timeline" class="timeline-list"><p class="empty-note">Events will be recorded as data refreshes.</p></div></article>
+      </div>
+      <div class="card forecast-card"><div><span class="section-kicker">LOCAL TREND ESTIMATE</span><h2>What might happen next?</h2><p class="muted">Forecasts are only enabled after enough observations have been collected in this browser. They are estimates, not official predictions.</p></div><div id="forecast-content" class="forecast-content"><span class="forecast-number">—</span><span>More local observations are needed before CityPulse can estimate a trend.</span></div></div>
+      <div class="card playback-card"><div class="section-heading"><div><span class="section-kicker">REPLAY YOUR OBSERVATIONS</span><h2>Traffic playback</h2></div><span class="subtle-tag">LOCAL HISTORY</span></div><div class="playback-controls"><button class="outline-button" id="playback-toggle">▶ Play</button><input id="playback-range" type="range" min="0" max="0" value="0"><span id="playback-time">No observations yet</span><select id="playback-speed"><option value="1">1× speed</option><option value="2">2× speed</option><option value="4">4× speed</option></select></div><p class="muted small">Playback replays snapshots collected by this browser. It does not reconstruct data from before CityPulse was opened.</p></div>
+    </section>
+
+    <section class="view-panel" id="view-explore">
+      <div class="explore-intro"><div><span class="section-kicker">DISCOVER MORE OF MADRID</span><h2>One city, many systems.</h2><p class="muted">Switch between transport, environment and city services. Each source reports its own coverage and update frequency.</p></div><div class="explore-tools"><input id="district-filter" placeholder="Filter districts"><button class="outline-button" id="compare-districts">Compare selected</button></div></div>
+      <div class="explore-grid">
+        <article class="card data-source-card"><div class="source-top"><span class="source-symbol">↗</span><span class="source-state" id="source-traffic-state">Connecting</span></div><span class="section-kicker">MOBILITY</span><h3>Road traffic</h3><p>Live traffic sensors, intensity, occupancy, road load and official service levels.</p><div class="source-meta"><span>Madrid City Council</span><span>~5 min</span></div><button class="text-button" data-go="map">Open traffic map ↗</button></article>
+        <article class="card data-source-card"><div class="source-top"><span class="source-symbol">⌁</span><span class="source-state" id="source-incidents-state">Loading</span></div><span class="section-kicker">MOBILITY</span><h3>Road incidents</h3><p>Roadworks, events, closures and reported incidents that can affect circulation.</p><div class="source-meta"><span>Madrid City Council</span><span>~5 min</span></div><button class="text-button" data-layer-go="incidents">Show incidents ↗</button></article>
+        <article class="card data-source-card"><div class="source-top"><span class="source-symbol">◌</span><span class="source-state" id="source-air-state">Loading</span></div><span class="section-kicker">ENVIRONMENT</span><h3>Air quality</h3><p>Current modelled particulate and gas concentrations. Model estimates are distinct from official station measurements.</p><div class="source-meta"><span>Open-Meteo model</span><span>Live / forecast</span></div><button class="text-button" data-layer-go="air">Show air layer ↗</button></article>
+        <article class="card data-source-card"><div class="source-top"><span class="source-symbol">☼</span><span class="source-state" id="source-weather-state">Loading</span></div><span class="section-kicker">ENVIRONMENT</span><h3>Weather</h3><p>Temperature, humidity, wind and rainfall for Madrid, plus local weather context.</p><div class="source-meta"><span>Open-Meteo</span><span>Live / hourly</span></div><button class="text-button" data-layer-go="weather">Show weather ↗</button></article>
+        <article class="card data-source-card"><div class="source-top"><span class="source-symbol">P</span><span class="source-state" id="source-parking-state">Locations only</span></div><span class="section-kicker">CITY SERVICES</span><h3>Public parking</h3><p>Mapped parking facilities. Live occupancy is shown only when the municipal service can be reached.</p><div class="source-meta"><span>Madrid Open Data / OSM</span><span>Varies</span></div><button class="text-button" data-layer-go="parking">Show parking ↗</button></article>
+        <article class="card data-source-card"><div class="source-top"><span class="source-symbol">▤</span><span class="source-state" id="source-bikes-state">Locations only</span></div><span class="section-kicker">CITY SERVICES</span><h3>BiciMAD & bike stations</h3><p>Mapped bike rental stations. Live bike and dock counts require an authenticated EMT feed.</p><div class="source-meta"><span>OSM / EMT</span><span>Varies</span></div><button class="text-button" data-layer-go="bikes">Show stations ↗</button></article>
+        <article class="card data-source-card"><div class="source-top"><span class="source-symbol">M</span><span class="source-state" id="source-transit-state">Locations only</span></div><span class="section-kicker">PUBLIC TRANSPORT</span><h3>Metro & bus stops</h3><p>Mapped transport stops. Real-time EMT bus positions and arrival data require an API key.</p><div class="source-meta"><span>OSM / EMT Mobility Labs</span><span>Varies</span></div><button class="text-button" data-layer-go="transit">Show stops ↗</button></article>
+        <article class="card data-source-card"><div class="source-top"><span class="source-symbol">◎</span><span class="source-state" id="source-cameras-state">Limited data</span></div><span class="section-kicker">ROAD CONTEXT</span><h3>Traffic cameras</h3><p>Camera locations are not the same as a live public video feed. View Madrid's official traffic information portal.</p><div class="source-meta"><span>Informo Madrid</span><span>External</span></div><a class="text-button" href="https://informo.madrid.es/#/realtime?panel=live" target="_blank" rel="noreferrer">Open Informo ↗</a></article>
+      </div>
+      <div class="card route-card"><div class="section-heading"><div><span class="section-kicker">ROUTE COMPARISON</span><h2>Compare a journey</h2></div><span class="subtle-tag">ROUTING + NEARBY SENSORS</span></div><div class="route-inputs"><label>From<input id="route-from" placeholder="e.g. Atocha, Madrid"></label><label>To<input id="route-to" placeholder="e.g. Santiago Bernabéu"></label><button class="primary-button" id="route-search">Compare routes</button></div><div id="route-results" class="route-results"><p class="empty-note">Enter two places to compare route options and the traffic sensors close to each route. Travel times are routing estimates, not live traffic predictions.</p></div></div>
+      <div class="card district-analysis"><div class="section-heading"><div><span class="section-kicker">DISTRICT DIRECTORY</span><h2>Compare neighbourhoods</h2></div><span class="subtle-tag">21 DISTRICTS</span></div><div id="district-directory" class="district-directory"></div><div id="district-compare-result" class="compare-result" hidden></div></div>
+    </section>
+
+    <footer class="footer"><div class="footer-brand"><span class="footer-mark">C</span><span>CITYPULSE <i>·</i> AN INDEPENDENT CITY DATA PROJECT</span></div><div class="footer-sources"><a href="https://datos.madrid.es/" target="_blank" rel="noreferrer">MADRID OPEN DATA ↗</a><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OPENSTREETMAP ↗</a><span>NOT AN OFFICIAL CITY SERVICE</span></div></footer>
+  </main>
+</div>
+
+<div class="modal-backdrop" id="settings-modal" hidden><section class="settings-modal card" role="dialog" aria-modal="true" aria-labelledby="settings-title"><div class="section-heading"><div><span class="section-kicker">PREFERENCES</span><h2 id="settings-title">CityPulse settings</h2></div><button class="icon-button" id="settings-close" aria-label="Close settings">×</button></div><p class="muted">Preferences and history are stored in this browser. API credentials are never sent to CityPulse servers because the project has no backend.</p><label class="setting-row"><span><b>EMT Mobility Labs API key</b><small>Optional. Needed for live bus positions and BiciMAD availability where your key has access.</small></span><input id="emt-key" type="password" placeholder="Paste API key"></label><label class="setting-row"><span><b>Automatic refresh</b><small>Refresh live sources in the background.</small></span><input id="auto-refresh" type="checkbox" checked></label><label class="setting-row"><span><b>Enable browser notifications</b><small>Allows CityPulse to show alerts while this browser is open.</small></span><button class="outline-button" id="enable-notifications">Enable</button></label><label class="setting-row"><span><b>Dark appearance</b><small>Switch the dashboard to a darker colour scheme.</small></span><input id="dark-mode" type="checkbox"></label><div class="settings-actions"><button class="outline-button" id="clear-history">Clear local history</button><button class="primary-button" id="save-settings">Save settings</button></div><p class="small muted" id="settings-feedback"></p></section></div>
+
+<div class="toast-region" id="toast-region" aria-live="polite"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.2/proj4.js"></script>
+<script src="https://unpkg.com/@tmcw/togeojson@5.8.1/dist/togeojson.umd.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<script src="app.js"></script>
 </body>
 </html>
