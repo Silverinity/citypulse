@@ -8,7 +8,7 @@ It is not an official service, navigation system or source of emergency informat
 
 ### Live map and mobility
 - Madrid traffic detector points from the council's direct live XML feed, using its published service-level classification.
-- A separate road-segment traffic overlay from the city's KML intensity map.
+- Official road-segment traffic overlay from the city's KML intensity map, visible by default and refreshed while the layer is enabled.
 - Road incidents, works, events and other mobility disruptions from the municipal KML feed.
 - Search for sensors, roads and places; jump to any of Madrid's 21 districts.
 - Traffic-level filters, street/satellite basemaps and selectable map layers.
