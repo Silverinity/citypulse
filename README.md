@@ -7,12 +7,12 @@ It is not an official service, navigation system or source of emergency informat
 ## What is included
 
 ### Live map and mobility
-- Madrid traffic detector points, using the council's published service-level classification.
+- Madrid traffic detector points from the council's direct live XML feed, using its published service-level classification.
 - A separate road-segment traffic overlay from the city's KML intensity map.
 - Road incidents, works, events and other mobility disruptions from the municipal KML feed.
 - Search for sensors, roads and places; jump to any of Madrid's 21 districts.
 - Traffic-level filters, street/satellite basemaps and selectable map layers.
-- Individual sensor details: intensity, load, occupancy and source-quality flag.
+- Individual sensor details: intensity, average speed, load, occupancy and source-quality flag.
 - District outlines from OpenStreetMap administrative relations.
 - Mapped parking, bike-rental, public-transport-stop and camera/surveillance locations from OpenStreetMap.
 - Optional EMT Mobility Labs requests for BiciMAD availability, nearby bus stops and parking availability when an approved API key is configured.
@@ -38,7 +38,7 @@ It is not an official service, navigation system or source of emergency informat
 
 | Data | Source | Update / access |
 | --- | --- | --- |
-| Traffic sensors | [Madrid — Tráfico en tiempo real](https://datos.madrid.es/dataset/202087-0-trafico-intensidad) | City feed, approximately every 5 minutes |
+| Traffic sensors | [Madrid — Tráfico en tiempo real](https://datos.madrid.es/dataset/202087-0-trafico-intensidad) · [live XML feed](https://informo.madrid.es/informo/tmadrid/pm.xml) | Direct XML feed, approximately every 5 minutes; CKAN API fallback |
 | Traffic road segments | [Madrid — Mapa de tramas de intensidad](https://datos.madrid.es/dataset/208223-0-trafico-intensidad-tramas) | KML feed, approximately every 5 minutes |
 | Road incidents | [Madrid — Incidencias en vía pública, mapa](https://datos.madrid.es/dataset/208252-0-incidencias-viapublica-mapa) | KML feed, approximately every 5 minutes |
 | Weather | [Open-Meteo Forecast API](https://open-meteo.com/en/docs) | Current model and hourly forecast |
@@ -57,13 +57,14 @@ The municipal air-quality real-time dataset is available separately, but its mea
 The traffic sensor feed includes:
 - `idelem` and `descripcion`: detector identifier and description.
 - `intensidad`: vehicles per hour.
+- `velocidad`: average vehicle speed in km/h.
 - `ocupacion`: detector occupancy percentage.
 - `carga`: the city's road-load indicator.
 - `nivelServicio`: official classification: 0 fluid, 1 slow, 2 queues, 3 congestion.
 - `st_x` and `st_y`: ETRS89 / UTM zone 30N coordinates.
 - `error`: source data-quality flag.
 
-Coordinates are converted with Proj4js. Records without usable coordinates are not plotted. Negative measurements are treated as unavailable. Records marked with the source error code `S` are shown as having no usable reading; `E` readings remain visible with a caution.
+CityPulse reads the live XML feed published by Madrid's Informo service first, then attempts the open-data CKAN API as a fallback. The XML feed is documented as the real-time traffic data distribution. Coordinates are converted with Proj4js. Records without usable coordinates are not plotted. Negative measurements are treated as unavailable. Records marked with the source error code `S` are shown as having no usable reading; `E` readings remain visible with a caution.
 
 The official `nivelServicio` value is used directly. CityPulse does not invent its own detector-level congestion thresholds.
 
