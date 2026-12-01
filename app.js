@@ -54,7 +54,7 @@
     ctx.save();worldTransform();
     ctx.fillStyle="#34463a";ctx.fillRect(-1200,-1000,2400,2000);
     // subtle land texture
-    for(let i=0;i<180;i++){const x=((i*137)%2100)-1050,y=((i*83)%1700)-850;ctx.fillStyle=i%3?"#3b4d40":"#405344";ctx.fillRect(x,y,rand(1,4),rand(1,4));}
+    for(let i=0;i<180;i++){const x=((i*137)%2100)-1050,y=((i*83)%1700)-850;ctx.fillStyle=i%3?"#3b4d40":"#405344";ctx.fillRect(x,y,1+(i%3),1+(i%2));}
     // parks sit below the road grid
     if(state.parks)parks.forEach(p=>drawPark(p));
     buildings.forEach(b=>drawBuilding(b));
@@ -125,7 +125,6 @@
       const x=v.vertical?roadX:v.pos,y=v.vertical?v.pos:roadY;
       ctx.fillStyle="#1d2921";ctx.fillRect(x-3,y-2,7,5);
       ctx.fillStyle=v.color;ctx.fillRect(x-2,y-1,5,3);
-      if(state.layer==="traffic"&&Math.random()<.008){ctx.fillStyle="#f2d89d";ctx.fillRect(x,y,2,2);}
     });
   }
   function drawEvent(){
