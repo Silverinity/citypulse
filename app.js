@@ -17,7 +17,8 @@
   const AREAS = {
     madrid: { name: "Madrid", centre: [40.4168, -3.7038], zoom: 12 },
     centro: { name: "Centro", centre: [40.4168, -3.7038], zoom: 14 },
-    chamberi: { name: "Chamberí", centre: [40.4348, -3.7032], zoom: 14 },\n    "ciudad-lineal": { name: "Ciudad Lineal", centre: [40.4454, -3.6508], zoom: 13 },
+    chamberi: { name: "Chamberí", centre: [40.4348, -3.7032], zoom: 14 },
+    "ciudad-lineal": { name: "Ciudad Lineal", centre: [40.4454, -3.6508], zoom: 13 },
     salamanca: { name: "Salamanca", centre: [40.4301, -3.6792], zoom: 14 },
     retiro: { name: "Retiro", centre: [40.4112, -3.6768], zoom: 14 },
     chamartin: { name: "Chamartín", centre: [40.4637, -3.6764], zoom: 13 },
