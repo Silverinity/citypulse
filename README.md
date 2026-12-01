@@ -19,8 +19,9 @@ It is not an official service, navigation system or source of emergency informat
 
 ### Environment
 - Current weather conditions for Madrid.
-- Modelled air-quality estimates, including European AQI, PM2.5, PM10, nitrogen dioxide and ozone where returned.
-- Clear distinction between model estimates and measurements from official monitoring stations.
+- Preliminary real-time measurements from Madrid City Council air-monitoring stations, including valid hourly pollutant readings and station locations.
+- Separate Open-Meteo city-level air-quality estimates, including European AQI, PM2.5, PM10, nitrogen dioxide and ozone where returned.
+- Official station markers, pollutant details, measurement timestamps and a clear distinction between preliminary measurements and model estimates.
 
 ### Analytics and personal tools
 - Citywide traffic distribution, average load and average intensity.
@@ -29,7 +30,7 @@ It is not an official service, navigation system or source of emergency informat
 - Local history charts for road load, congestion share, European AQI and temperature.
 - Traffic playback from snapshots collected by this browser.
 - A basic local trend indicator after enough observations have accumulated.
-- Route alternatives using public geocoding and routing services, with nearby traffic sensors shown as context.
+- Route alternatives using public geocoding and routing services, ranked with an indicative corridor-pressure estimate from nearby valid traffic sensors. The route duration remains a routing estimate, not live-traffic navigation.
 - Saved locations, sensor alerts, air-quality threshold alerts and new-incident notifications.
 - CSV export of locally collected history.
 - Dark appearance and responsive layouts.
@@ -42,7 +43,8 @@ It is not an official service, navigation system or source of emergency informat
 | Traffic road segments | [Madrid — Mapa de tramas de intensidad](https://datos.madrid.es/dataset/208223-0-trafico-intensidad-tramas) | KML feed, approximately every 5 minutes |
 | Road incidents | [Madrid — Incidencias en vía pública, mapa](https://datos.madrid.es/dataset/208252-0-incidencias-viapublica-mapa) | KML feed, approximately every 5 minutes |
 | Weather | [Open-Meteo Forecast API](https://open-meteo.com/en/docs) | Current model and hourly forecast |
-| Air quality | [Open-Meteo Air Quality API](https://open-meteo.com/en/docs/air-quality-api) | Current model and hourly forecast |
+| Official air measurements | [Madrid real-time accumulated air-quality feed](https://datos.madrid.es/dataset/300755-0-calidad-aire-tiempo-real-acumula) and [monitoring station directory](https://datos.madrid.es/dataset/212629-0-estaciones-control-aire) | Approximately every 20 minutes; automatic, preliminary readings pending validation |
+| Air-quality model | [Open-Meteo Air Quality API](https://open-meteo.com/en/docs/air-quality-api) | Current model and hourly forecast |
 | Bike, bus and parking services | [EMT Mobility Labs](https://mobilitylabs.emtmadrid.es/) and [EMT API documentation](https://datos.emtmadrid.es/m360-swagger/docs) | Requires an approved developer key for dynamic services |
 | Map, districts and mapped places | [OpenStreetMap](https://www.openstreetmap.org/copyright), queried through [Overpass API](https://overpass-api.de/) | Geographic data; cached in this browser for up to 24 hours |
 | Place search | [Nominatim](https://nominatim.org/) | Public geocoding service |
@@ -50,7 +52,7 @@ It is not an official service, navigation system or source of emergency informat
 
 Madrid's traffic road-segment dataset publishes intensity ranges as KML and states that it is refreshed approximately every five minutes. The incident dataset includes road works, events, closures and accidents and is also refreshed approximately every five minutes.
 
-The municipal air-quality real-time dataset is available separately, but its measurements are automatically emitted and pending validation. This version uses Open-Meteo's modelled city-level estimate for a consistent live display instead of presenting it as an official station measurement.
+CityPulse now displays the municipal network's preliminary real-time station measurements when available. The source publishes automatic readings approximately every 20 minutes; only values carrying the official valid-data flag (V) are displayed. These readings are still pending validation, so they are not treated as final certified measurements. Open-Meteo remains available as a separate city-level model estimate and supplies the European AQI used in the CityPulse condition index.
 
 ## Traffic interpretation
 
@@ -91,6 +93,10 @@ CityPulse starts collecting snapshots while it is open in a browser. The history
 
 Clearing browser storage or using another browser/device will remove or separate this local history.
 
+## Data freshness
+
+The Overview includes a source-health panel for traffic, incidents, official air stations and weather. It reports when the current browser last received a successful response and marks data as stale after a source-specific age threshold. This is a client-side receipt time, not a guarantee that the publisher has issued a new measurement at that exact moment. Traffic source timestamps are shown separately when the feed provides one.
+
 ## Optional EMT connection
 
 EMT Madrid's dynamic services require a developer account and an approved identifier. Add the key in **Settings** to let CityPulse request the available BiciMAD, nearby bus-stop and parking endpoints.
@@ -104,24 +110,35 @@ The EMT API terms also require attribution; the interface includes “Powered by
 - **Traffic coverage:** a detector describes its own measurement location, not every nearby street.
 - **Road overlays:** the official KML feed is fetched directly from the browser. If the source, browser CORS policy or KML conversion is unavailable, the sensor layer remains usable.
 - **District statistics:** district assignment uses retrieved OpenStreetMap boundary fragments where available and falls back to the nearest district centre for points that cannot be spatially matched. Treat district comparisons as indicative.
-- **Air quality and weather:** these are modelled estimates at Madrid's city centre, not readings from each official station. The map layer uses a city-level marker, not a fabricated station network.
+- **Official air measurements:** Madrid's automatic station feed is preliminary and pending validation. CityPulse only displays readings carrying the source's valid-data flag and only when a matching station location is available. The feed can be unavailable or delayed; station values are not a citywide average.
+- **Air-quality model and weather:** Open-Meteo values are modelled estimates for Madrid's city centre, not readings from every official station. The model marker is deliberately separate from official station markers.
 - **Parking and BiciMAD:** live availability requires a working EMT developer key and compatible response fields. OpenStreetMap locations are shown separately and do not imply live spaces or bikes.
 - **Public transport:** the map can show nearby stops. This version does not claim to show moving buses or exact arrival countdowns.
 - **Cameras:** mapped camera/surveillance locations are not public live video feeds. CityPulse links to [Informo Madrid](https://informo.madrid.es/) for official traffic information.
-- **Routes:** route durations come from a public routing service and do not account for current traffic. Nearby sensor readings are context only, not a route-specific traffic estimate.
+- **Routes:** route durations come from a public routing service and do not account for current traffic. CityPulse now calculates an indicative corridor-pressure score by distance-weighting nearby valid traffic sensors. Sensor coverage is incomplete, so this score is not a road-by-road congestion model or a live travel-time prediction.
 - **Forecasting:** the local trend indicator needs enough observations and is not a reliable travel-time forecast.
 - **Alerts:** browser notifications work only when permission is granted and the page/browser is able to run.
 - **Availability:** public APIs and third-party services can change, rate-limit requests or become unavailable.
 
 ## Run locally
 
-No build step or package installation is required. Serve the repository with any static web server, or publish it with GitHub Pages.
+No build step or runtime package installation is required. Serve the repository with any static web server, or publish it with GitHub Pages.
+
+### Automated smoke checks
+
+The repository includes dependency-free Node.js smoke tests for JavaScript syntax, duplicate HTML IDs, direct DOM lookups, navigation targets, map-layer controls and CSS brace balance. Run them with:
+
+```bash
+npm test
+```
+
+GitHub Actions runs the same checks on pushes and pull requests. These checks catch structural regressions; they do not replace testing the live website in a real browser or verifying external API/CORS behaviour.
 
 The page loads Leaflet, Proj4js, toGeoJSON and Chart.js from public CDNs. Live data is requested directly from the source services. A static HTTPS origin is recommended because browser geolocation, notifications and some APIs require a secure context.
 
 ## Attribution
 
-- Traffic and incident data: Ayuntamiento de Madrid, Open Data Portal, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- Traffic, incident and air-quality data: Ayuntamiento de Madrid, Open Data Portal, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - EMT data: Empresa Municipal de Transportes de Madrid, subject to its [developer terms](https://mobilitylabs.emtmadrid.es/sip/terms-of-use).
 - Map and geographic data: © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 - Weather and air-quality models: [Open-Meteo](https://open-meteo.com/).
