@@ -13,14 +13,14 @@ test("application JavaScript parses", () => {
 });
 
 test("HTML IDs are unique", () => {
-  const ids = [...html.matchAll(/\\bid="([^"]+)"/g)].map((match) => match[1]);
+  const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]);
   const duplicates = ids.filter((id, index) => ids.indexOf(id) !== index);
   assert.deepEqual([...new Set(duplicates)], []);
 });
 
 test("all direct JavaScript DOM lookups resolve", () => {
-  const ids = new Set([...html.matchAll(/\\bid="([^"]+)"/g)].map((match) => match[1]));
-  const references = [...app.matchAll(/\\$\\("([^"]+)"\\)/g)].map((match) => match[1]);
+  const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]));
+  const references = [...app.matchAll(/\$\("([^"]+)"\)/g)].map((match) => match[1]);
   const missing = [...new Set(references.filter((id) => !ids.has(id)))];
   assert.deepEqual(missing, []);
 });
