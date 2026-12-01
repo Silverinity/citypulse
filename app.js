@@ -1,443 +1,90 @@
 (() => {
-  "use strict";
-
-  if (window.proj4) {
-    window.proj4.defs("EPSG:25830", "+proj=utm +zone=30 +ellps=GRS80 +units=m +no_defs +type=crs");
-  }
-
-  const CONFIG = {
-    centre: [40.4168, -3.7038],
-    trafficResource: "202087-0-trafico-intensidad",
-    api: "https://datos.madrid.es/api/3/action/datastore_search",
-    refreshMs: 5 * 60 * 1000,
-    maxRecords: 5000,
-    bounds: { south: 40.20, north: 40.70, west: -4.10, east: -3.35 }
-  };
-
-  const AREAS = {
-    madrid: { name: "Madrid", centre: [40.4168, -3.7038], zoom: 12 },
-    centro: { name: "Centro", centre: [40.4168, -3.7038], zoom: 14 },
-    chamberi: { name: "Chamberí", centre: [40.4348, -3.7032], zoom: 14 },
-    "ciudad-lineal": { name: "Ciudad Lineal", centre: [40.4454, -3.6508], zoom: 13 },
-    salamanca: { name: "Salamanca", centre: [40.4301, -3.6792], zoom: 14 },
-    retiro: { name: "Retiro", centre: [40.4112, -3.6768], zoom: 14 },
-    chamartin: { name: "Chamartín", centre: [40.4637, -3.6764], zoom: 13 },
-    tetuan: { name: "Tetuán", centre: [40.4615, -3.6994], zoom: 14 },
-    arganzuela: { name: "Arganzuela", centre: [40.3981, -3.6967], zoom: 14 },
-    moncloa: { name: "Moncloa-Aravaca", centre: [40.4357, -3.7293], zoom: 13 },
-    latina: { name: "Latina", centre: [40.4032, -3.7458], zoom: 13 },
-    carabanchel: { name: "Carabanchel", centre: [40.3827, -3.7395], zoom: 13 },
-    usera: { name: "Usera", centre: [40.3855, -3.7065], zoom: 14 },
-    vallecas: { name: "Puente de Vallecas", centre: [40.3897, -3.6627], zoom: 13 },
-    "villa-vallecas": { name: "Villa de Vallecas", centre: [40.3678, -3.6212], zoom: 13 },
-    moratalaz: { name: "Moratalaz", centre: [40.4072, -3.6457], zoom: 14 },
-    vicalvaro: { name: "Vicálvaro", centre: [40.4015, -3.6085], zoom: 13 },
-    "san-blas": { name: "San Blas-Canillejas", centre: [40.4337, -3.6151], zoom: 13 },
-    hortaleza: { name: "Hortaleza", centre: [40.4755, -3.6414], zoom: 13 },
-    fuencarral: { name: "Fuencarral-El Pardo", centre: [40.5045, -3.6964], zoom: 12 },
-    barajas: { name: "Barajas", centre: [40.4736, -3.5777], zoom: 13 },
-    villaverde: { name: "Villaverde", centre: [40.3451, -3.7114], zoom: 13 }
-  };
-
-  const LEVELS = {
-    fluid: { label: "Fluid", colour: "#4e956b", code: 0 },
-    slow: { label: "Slow", colour: "#d2a33d", code: 1 },
-    retentions: { label: "Queues", colour: "#df8541", code: 2 },
-    congested: { label: "Congested", colour: "#c65e54", code: 3 },
-    unknown: { label: "No reading", colour: "#a8b0aa", code: null }
-  };
-
-  const $ = id => document.getElementById(id);
-  const number = value => {
-    if (value === null || value === undefined || value === "") return null;
-    const parsed = Number(String(value).trim().replace(",", "."));
-    return Number.isFinite(parsed) ? parsed : null;
-  };
-  const cleanMetric = value => {
-    const parsed = number(value);
-    return parsed !== null && parsed >= 0 ? parsed : null;
-  };
-  const escapeHTML = value => String(value).replace(/[&<>"']/g, character => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#039;"
-  })[character]);
-
-  function getMapField(record, name) {
-    const key = Object.keys(record || {}).find(item => item.toLowerCase() === name.toLowerCase());
-    return key ? record[key] : null;
-  }
-
-  function projectCoordinates(record) {
-    const x = number(getMapField(record, "st_x"));
-    const y = number(getMapField(record, "st_y"));
-    if (x === null || y === null || !window.proj4) return null;
-    try {
-      const projected = window.proj4("EPSG:25830", "EPSG:4326", [x, y]);
-      const lat = projected[1];
-      const lon = projected[0];
-      if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-      if (lat < CONFIG.bounds.south || lat > CONFIG.bounds.north ||
-          lon < CONFIG.bounds.west || lon > CONFIG.bounds.east) return null;
-      return [lat, lon];
-    } catch (error) {
-      console.warn("Could not project a Madrid traffic point.", error);
-      return null;
-    }
-  }
-
-  function classify(record, invalid) {
-    if (invalid) return "unknown";
-    const raw = number(getMapField(record, "nivelServicio"));
-    if (raw === 0) return "fluid";
-    if (raw === 1) return "slow";
-    if (raw === 2) return "retentions";
-    if (raw === 3) return "congested";
-    return "unknown";
-  }
-
-  function normalizeRecords(records) {
-    return records.map((record, index) => {
-      const coordinates = projectCoordinates(record);
-      if (!coordinates) return null;
-
-      const quality = String(getMapField(record, "error") || "N").toUpperCase();
-      const invalid = quality === "S";
-      const point = {
-        id: String(getMapField(record, "idelem") || getMapField(record, "_id") || index + 1),
-        name: String(getMapField(record, "descripcion") || "Traffic measurement point"),
-        coordinates,
-        level: classify(record, invalid),
-        intensity: invalid ? null : cleanMetric(getMapField(record, "intensidad")),
-        load: invalid ? null : cleanMetric(getMapField(record, "carga")),
-        occupancy: invalid ? null : cleanMetric(getMapField(record, "ocupacion")),
-        quality,
-        timestamp: getMapField(record, "fecha_hora") || null,
-        marker: null
-      };
-      return point;
-    }).filter(Boolean);
-  }
-
-  const map = L.map("map", {
-    zoomControl: false,
-    preferCanvas: true,
-    minZoom: 10,
-    maxZoom: 18
-  }).setView(CONFIG.centre, 12);
-
-  const streetTiles = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>'
-  });
-  const satelliteTiles = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
-    maxZoom: 18,
-    attribution: "Tiles &copy; Esri"
-  });
-  streetTiles.addTo(map);
-  L.control.zoom({ position: "bottomright" }).addTo(map);
-
-  const canvasRenderer = L.canvas({ padding: 0.4 });
-  const trafficLayer = L.layerGroup().addTo(map);
-  const activeFilters = new Set(Object.keys(LEVELS));
-  let activeBase = "street";
-  let points = [];
-  let selectedPoint = null;
-  let requestNumber = 0;
-  let refreshTimer = null;
-
-  function setConnection(state, message) {
-    $("connection-dot").className = "connection-dot" + (state === "online" ? " online" : state === "error" ? " error" : "");
-    $("data-status").textContent = message;
-  }
-
-  function formatMetric(value, suffix = "") {
-    if (value === null || value === undefined) return "—";
-    return Math.round(value).toLocaleString("en-GB") + suffix;
-  }
-
-  function pointPopup(point) {
-    const level = LEVELS[point.level];
-    return '<div class="sensor-popup">' +
-      '<div class="sensor-popup-title">' + escapeHTML(point.name) + '</div>' +
-      '<div class="sensor-popup-line"><span>Intensity</span><strong>' + formatMetric(point.intensity) + (point.intensity === null ? "" : " veh/h") + '</strong></div>' +
-      '<div class="sensor-popup-line"><span>Road load</span><strong>' + formatMetric(point.load, point.load === null ? "" : "%") + '</strong></div>' +
-      '<div class="sensor-popup-status"><i style="background:' + level.colour + '"></i>' + level.label + '</div>' +
-      '</div>';
-  }
-
-  function selectPoint(point) {
-    if (selectedPoint && selectedPoint.marker) {
-      selectedPoint.marker.setStyle({ radius: 4.1, weight: 1.15, fillOpacity: 0.92 });
-    }
-    selectedPoint = point;
-    if (point.marker) {
-      point.marker.setStyle({ radius: 7, weight: 2, fillOpacity: 1 });
-      point.marker.bringToFront();
-    }
-    $("empty-selection").hidden = true;
-    $("selection-content").hidden = false;
-    $("selected-id").textContent = "ID " + point.id;
-    $("selected-name").textContent = point.name;
-    const level = LEVELS[point.level];
-    $("selected-status").style.background = point.level === "unknown" ? "#eff1ef" : level.colour + "18";
-    $("selected-status").style.color = point.level === "unknown" ? "#78827a" : level.colour;
-    $("selected-status").querySelector("i").style.background = level.colour;
-    $("selected-status").querySelector("span").textContent = level.label;
-    $("selected-intensity").textContent = formatMetric(point.intensity);
-    $("selected-load").textContent = formatMetric(point.load, point.load === null ? "" : "%");
-    $("selected-occupancy").textContent = formatMetric(point.occupancy, point.occupancy === null ? "" : "%");
-    $("selected-footnote").textContent = point.quality === "E"
-      ? "The source marks this reading as lower quality. Treat it with caution."
-      : point.quality === "S"
-        ? "The source marks this reading as invalid; measurement values are not shown."
-        : "Latest available values for this individual measurement point.";
-    if (point.marker) point.marker.openPopup();
-  }
-
-  function createMarker(point) {
-    const colour = LEVELS[point.level].colour;
-    const marker = L.circleMarker(point.coordinates, {
-      renderer: canvasRenderer,
-      radius: 4.1,
-      color: "#fbfcf9",
-      weight: 1.15,
-      opacity: 0.95,
-      fillColor: colour,
-      fillOpacity: 0.92
-    });
-    marker.bindPopup(pointPopup(point), { closeButton: false, offset: [0, -2] });
-    marker.on("click", () => selectPoint(point));
-    point.marker = marker;
-    return marker;
-  }
-
-  function isVisibleBySearch(point) {
-    const query = $("sensor-search").value.trim().toLocaleLowerCase();
-    return !query || point.name.toLocaleLowerCase().includes(query) || point.id.toLocaleLowerCase().includes(query);
-  }
-
-  function renderMarkers() {
-    trafficLayer.clearLayers();
-    let visible = 0;
-    points.forEach(point => {
-      if (!activeFilters.has(point.level) || !isVisibleBySearch(point)) {
-        point.marker = null;
-        return;
-      }
-      const marker = createMarker(point);
-      marker.addTo(trafficLayer);
-      if (point === selectedPoint) marker.setStyle({ radius: 7, weight: 2, fillOpacity: 1 });
-      visible += 1;
-    });
-    $("visible-count").querySelector("b").textContent = visible.toLocaleString("en-GB");
-    if (selectedPoint && (!activeFilters.has(selectedPoint.level) || !isVisibleBySearch(selectedPoint))) {
-      selectedPoint = null;
-      $("empty-selection").hidden = false;
-      $("selection-content").hidden = true;
-      $("selected-id").textContent = "—";
-    }
-  }
-
-  function updateDistribution() {
-    const total = points.length;
-    const counts = { fluid: 0, slow: 0, retentions: 0, congested: 0, unknown: 0 };
-    points.forEach(point => counts[point.level] += 1);
-    const valid = total - counts.unknown;
-    $("valid-count").textContent = valid.toLocaleString("en-GB") + " classified";
-    Object.entries(counts).forEach(([level, count]) => {
-      $(level + "-count").textContent = count.toLocaleString("en-GB");
-      const percentage = total ? count / total * 100 : 0;
-      const stack = document.querySelector(".stack-" + level);
-      stack.style.width = percentage + "%";
-      $("dist-" + level).style.width = percentage + "%";
-      $("dist-" + level + "-value").textContent = total ? Math.round(percentage) + "%" : "—";
-    });
-  }
-
-  function updateOverview() {
-    const intensities = points.map(point => point.intensity).filter(value => value !== null);
-    const loads = points.map(point => point.load).filter(value => value !== null);
-    const averageIntensity = intensities.length
-      ? intensities.reduce((sum, value) => sum + value, 0) / intensities.length
-      : null;
-    const averageLoad = loads.length
-      ? loads.reduce((sum, value) => sum + value, 0) / loads.length
-      : null;
-    $("sensor-total").textContent = points.length ? points.length.toLocaleString("en-GB") : "—";
-    $("average-intensity").textContent = formatMetric(averageIntensity);
-    $("average-load").innerHTML = averageLoad === null ? "—<small>%</small>" : Math.round(averageLoad) + "<small>%</small>";
-    updateDistribution();
-    $("map-foot-status").textContent = points.length
-      ? points.length.toLocaleString("en-GB") + " MEASUREMENT POINTS MAPPED"
-      : "NO MEASUREMENT POINTS AVAILABLE";
-  }
-
-  function updateMapCount() {
-    const bounds = map.getBounds();
-    let count = 0;
-    points.forEach(point => {
-      if (bounds.contains(point.coordinates) && activeFilters.has(point.level) && isVisibleBySearch(point)) count += 1;
-    });
-    $("visible-count").querySelector("b").textContent = count.toLocaleString("en-GB");
-  }
-
-  function jsonp(url) {
-    return new Promise((resolve, reject) => {
-      const callbackName = "cityPulseResponse" + (++requestNumber);
-      const script = document.createElement("script");
-      let finished = false;
-      const timeout = window.setTimeout(() => finish(new Error("The city data request timed out.")), 18000);
-      function finish(error, data) {
-        if (finished) return;
-        finished = true;
-        window.clearTimeout(timeout);
-        delete window[callbackName];
-        script.remove();
-        if (error) reject(error);
-        else resolve(data);
-      }
-      window[callbackName] = data => finish(null, data);
-      script.onerror = () => finish(new Error("Madrid's data service could not be reached."));
-      script.src = url + (url.includes("?") ? "&" : "?") + "callback=" + callbackName;
-      document.head.appendChild(script);
-    });
-  }
-
-  async function loadTraffic() {
-    const button = $("refresh-button");
-    button.classList.add("is-loading");
-    button.disabled = true;
-    setConnection("pending", "UPDATING MADRID DATA");
-    try {
-      const query = CONFIG.api + "?resource_id=" + encodeURIComponent(CONFIG.trafficResource) +
-        "&limit=" + CONFIG.maxRecords;
-      const response = await jsonp(query);
-      if (!response || !response.success || !response.result || !Array.isArray(response.result.records)) {
-        throw new Error("The city data service returned an unexpected response.");
-      }
-      const nextPoints = normalizeRecords(response.result.records);
-      points = nextPoints;
-      renderMarkers();
-      updateOverview();
-      updateMapCount();
-      const fetchedAt = new Date();
-      $("updated-at").textContent = "RETRIEVED " + fetchedAt.toLocaleTimeString("en-GB", {
-        hour: "2-digit", minute: "2-digit", timeZone: "Europe/Madrid"
-      });
-      setConnection("online", points.length ? "MADRID DATA CONNECTED" : "DATA CONNECTED · NO MAPPED POINTS");
-      $("map-loading").classList.add("is-hidden");
-      if (selectedPoint) {
-        const updatedSelection = points.find(point => point.id === selectedPoint.id);
-        if (updatedSelection) selectPoint(updatedSelection);
-        else {
-          selectedPoint = null;
-          $("empty-selection").hidden = false;
-          $("selection-content").hidden = true;
-        }
-      }
-      if (response.result.total > response.result.records.length) {
-        $("map-foot-status").textContent += " · SHOWING FIRST " + response.result.records.length.toLocaleString("en-GB") + " OF " + response.result.total.toLocaleString("en-GB");
-      }
-    } catch (error) {
-      console.warn("CityPulse could not update traffic data:", error);
-      setConnection("error", "LIVE DATA UNAVAILABLE");
-      $("map-loading").classList.add("is-hidden");
-      $("map-foot-status").textContent = "THE MAP IS AVAILABLE, BUT THE CITY FEED COULD NOT BE LOADED";
-      if (!points.length) {
-        $("sensor-total").textContent = "—";
-        $("average-intensity").textContent = "—";
-        $("average-load").innerHTML = "—<small>%</small>";
-      }
-    } finally {
-      button.classList.remove("is-loading");
-      button.disabled = false;
-    }
-  }
-
-  function changeArea(areaId) {
-    const area = AREAS[areaId] || AREAS.madrid;
-    map.flyTo(area.centre, area.zoom, { duration: 0.75 });
-    $("area-select").value = areaId in AREAS ? areaId : "madrid";
-  }
-
-  function updateClock() {
-    $("local-time").textContent = new Date().toLocaleTimeString("en-GB", {
-      hour: "2-digit", minute: "2-digit", timeZone: "Europe/Madrid"
-    });
-  }
-
-  document.querySelectorAll("[data-base]").forEach(button => {
-    button.addEventListener("click", () => {
-      const nextBase = button.dataset.base;
-      if (nextBase === activeBase) return;
-      map.removeLayer(activeBase === "street" ? streetTiles : satelliteTiles);
-      (nextBase === "street" ? streetTiles : satelliteTiles).addTo(map);
-      activeBase = nextBase;
-      document.querySelectorAll("[data-base]").forEach(item => item.classList.toggle("active", item === button));
-    });
-  });
-
-  $("area-select").addEventListener("change", event => changeArea(event.target.value));
-  document.querySelectorAll("[data-area]").forEach(button => {
-    button.addEventListener("click", () => changeArea(button.dataset.area));
-  });
-  $("reset-view").addEventListener("click", () => changeArea("madrid"));
-  $("refresh-button").addEventListener("click", loadTraffic);
-  $("show-all").addEventListener("click", () => {
-    activeFilters.clear();
-    Object.keys(LEVELS).forEach(level => activeFilters.add(level));
-    document.querySelectorAll("[data-filter]").forEach(input => { input.checked = true; });
-    renderMarkers();
-    updateMapCount();
-  });
-  document.querySelectorAll("[data-filter]").forEach(input => {
-    input.addEventListener("change", () => {
-      if (input.checked) activeFilters.add(input.dataset.filter);
-      else activeFilters.delete(input.dataset.filter);
-      renderMarkers();
-      updateMapCount();
-    });
-  });
-  $("sensor-search").addEventListener("input", () => {
-    renderMarkers();
-    updateMapCount();
-  });
-  $("sensor-search").addEventListener("keydown", event => {
-    if (event.key !== "Enter") return;
-    const query = event.currentTarget.value.trim().toLocaleLowerCase();
-    if (!query) return;
-    const match = points.find(point => point.name.toLocaleLowerCase().includes(query) || point.id.toLocaleLowerCase() === query);
-    if (match) {
-      if (!activeFilters.has(match.level)) {
-        activeFilters.add(match.level);
-        const checkbox = document.querySelector('[data-filter="' + match.level + '"]');
-        if (checkbox) checkbox.checked = true;
-        renderMarkers();
-      }
-      map.flyTo(match.coordinates, 16, { duration: 0.7 });
-      window.setTimeout(() => selectPoint(match), 750);
-    }
-  });
-  document.addEventListener("keydown", event => {
-    if (event.key === "/" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
-      event.preventDefault();
-      $("sensor-search").focus();
-    }
-    if (event.key === "Escape" && document.activeElement === $("sensor-search")) {
-      $("sensor-search").value = "";
-      $("sensor-search").blur();
-      renderMarkers();
-      updateMapCount();
-    }
-  });
-  map.on("moveend", updateMapCount);
-  window.addEventListener("resize", () => map.invalidateSize());
-
-  updateClock();
-  window.setInterval(updateClock, 15000);
-  loadTraffic();
-  refreshTimer = window.setInterval(loadTraffic, CONFIG.refreshMs);
-  window.addEventListener("pagehide", () => {
-    if (refreshTimer) window.clearInterval(refreshTimer);
-  });
-  window.setTimeout(() => map.invalidateSize(), 250);
+"use strict";
+if (!window.L) { document.body.innerHTML = "<p style='padding:24px;font:14px sans-serif'>CityPulse could not load its map library. Check your connection and reload.</p>"; return; }
+if (window.proj4) window.proj4.defs("EPSG:25830","+proj=utm +zone=30 +ellps=GRS80 +units=m +no_defs +type=crs");
+const $ = id => document.getElementById(id);
+const MADRID=[40.4168,-3.7038], BOUNDS={south:40.20,north:40.70,west:-4.10,east:-3.35};
+const API="https://datos.madrid.es/api/3/action/";
+const TRAFFIC_RESOURCE="202087-0-trafico-intensidad";
+const AREAS={
+madrid:{name:"Madrid",centre:MADRID,zoom:12},centro:{name:"Centro",centre:[40.4168,-3.7038],zoom:14},chamberi:{name:"Chamberí",centre:[40.4348,-3.7032],zoom:14},salamanca:{name:"Salamanca",centre:[40.4301,-3.6792],zoom:14},retiro:{name:"Retiro",centre:[40.4112,-3.6768],zoom:14},chamartin:{name:"Chamartín",centre:[40.4637,-3.6764],zoom:13},tetuan:{name:"Tetuán",centre:[40.4615,-3.6994],zoom:14},"ciudad-lineal":{name:"Ciudad Lineal",centre:[40.4454,-3.6508],zoom:13},arganzuela:{name:"Arganzuela",centre:[40.3981,-3.6967],zoom:14},moncloa:{name:"Moncloa-Aravaca",centre:[40.4357,-3.7293],zoom:13},latina:{name:"Latina",centre:[40.4032,-3.7458],zoom:13},carabanchel:{name:"Carabanchel",centre:[40.3827,-3.7395],zoom:13},usera:{name:"Usera",centre:[40.3855,-3.7065],zoom:14},vallecas:{name:"Puente de Vallecas",centre:[40.3897,-3.6627],zoom:13},"villa-vallecas":{name:"Villa de Vallecas",centre:[40.3678,-3.6212],zoom:13},moratalaz:{name:"Moratalaz",centre:[40.4072,-3.6457],zoom:14},vicalvaro:{name:"Vicálvaro",centre:[40.4015,-3.6085],zoom:13},"san-blas":{name:"San Blas-Canillejas",centre:[40.4337,-3.6151],zoom:13},hortaleza:{name:"Hortaleza",centre:[40.4755,-3.6414],zoom:13},fuencarral:{name:"Fuencarral-El Pardo",centre:[40.5045,-3.6964],zoom:12},barajas:{name:"Barajas",centre:[40.4736,-3.5777],zoom:13},villaverde:{name:"Villaverde",centre:[40.3451,-3.7114],zoom:13}
+};
+const LEVELS={fluid:{label:"Fluid",colour:"#4e956b",rank:0},slow:{label:"Slow",colour:"#d2a33d",rank:1},retentions:{label:"Queues",colour:"#df8541",rank:2},congested:{label:"Congested",colour:"#c65e54",rank:3},unknown:{label:"No reading",colour:"#a8b0aa",rank:4}};
+const state={points:[],incidents:[],roads:null,air:null,weather:null,poi:{parking:[],bikes:[],transit:[],cameras:[]},districtWays:[],layers:{traffic:true,roads:false,incidents:true,air:false,weather:false,parking:false,bikes:false,transit:false,cameras:false,districts:false},filters:new Set(Object.keys(LEVELS)),selected:null,activeView:"overview",base:"street",history:[],events:[],saved:[],alerts:[],routes:[],routeLayers:[],lastIncidentIds:new Set(),refreshBusy:false,refreshTimer:null,playTimer:null,playIndex:0,chart:null,settings:{emtKey:"",autoRefresh:true,dark:false},maps:[],mapLayers:[],districtSelection:new Set()};
+const fmt=(n,d=0)=>n===null||n===undefined||!Number.isFinite(Number(n))?"—":Number(n).toLocaleString("en-GB",{maximumFractionDigits:d});
+const metric=v=>{if(v===null||v===undefined||v===""||Number(v)<0)return null;const n=Number(String(v).replace(",","."));return Number.isFinite(n)?n:null;};
+const escapeHTML=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const store=(key,value)=>{try{localStorage.setItem("citypulse_"+key,JSON.stringify(value));}catch(e){console.warn("CityPulse local storage is full",e);}};
+const read=(key,fallback)=>{try{const v=JSON.parse(localStorage.getItem("citypulse_"+key));return v??fallback;}catch{return fallback;}};
+function toast(message){const el=document.createElement("div");el.className="toast";el.textContent=message;$("toast-region").append(el);setTimeout(()=>el.remove(),3600);}
+function setSource(id,text,ok=false){const el=$(id);if(el){el.textContent=text;el.style.color=ok?"var(--green)":"var(--quiet)";}}
+function setConnection(status,text){$("connection-dot").className="connection-dot "+(status==="online"?"online":status==="error"?"error":"");$("data-status").textContent=text;}
+function timeText(value){return new Date(value).toLocaleString("en-GB",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"short",timeZone:"Europe/Madrid"});}
+function localTime(){ $("local-time").textContent=new Date().toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Madrid"}); }
+function getField(r,key){const k=Object.keys(r||{}).find(x=>x.toLowerCase()===key.toLowerCase());return k?r[k]:null;}
+function jsonp(url,timeoutMs=18000){return new Promise((resolve,reject)=>{const cb="cpJsonp"+Date.now()+Math.floor(Math.random()*9999),s=document.createElement("script");let done=false;const timer=setTimeout(()=>finish(new Error("Request timed out")),timeoutMs);function finish(err,data){if(done)return;done=true;clearTimeout(timer);delete window[cb];s.remove();err?reject(err):resolve(data);}window[cb]=data=>finish(null,data);s.onerror=()=>finish(new Error("Data service could not be reached"));s.src=url+(url.includes("?")?"&":"?")+"callback="+cb;document.head.append(s);});}
+async function fetchJSON(url,timeout=20000){const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);try{const r=await fetch(url,{signal:controller.signal,headers:{Accept:"application/json,application/xml,text/xml,*/*"}});if(!r.ok)throw new Error("HTTP "+r.status);return await r.json();}finally{clearTimeout(timer);}}
+async function packageResources(id){const data=await jsonp(API+"package_show?id="+encodeURIComponent(id));if(!data?.success)throw new Error("Dataset metadata unavailable");return data.result.resources||[];}
+async function loadKmlDataset(packageId,kind){const resources=await packageResources(packageId);const resource=resources.find(r=>/kml/i.test((r.format||"")+" "+(r.name||""))&&r.url)||resources.find(r=>/kmz/i.test((r.format||"")+" "+(r.name||""))&&r.url);if(!resource)throw new Error("No KML resource was listed in the dataset metadata");const response=await fetch(resource.url);if(!response.ok)throw new Error("KML download failed ("+response.status+")");const xml=new DOMParser().parseFromString(await response.text(),"text/xml");if(xml.querySelector("parsererror"))throw new Error("The KML file could not be read");const geo=window.toGeoJSON?.kml?window.toGeoJSON.kml(xml):null;if(!geo)throw new Error("KML converter did not load");return {geo,resource};}
+function projectCoordinates(r){const x=metric(getField(r,"st_x")),y=metric(getField(r,"st_y"));if(x===null||y===null||!window.proj4)return null;try{const p=proj4("EPSG:25830","EPSG:4326",[x,y]),lat=p[1],lon=p[0];return Number.isFinite(lat)&&Number.isFinite(lon)&&lat>BOUNDS.south&&lat<BOUNDS.north&&lon>BOUNDS.west&&lon<BOUNDS.east?[lat,lon]:null;}catch{return null;}}
+function normalizeTraffic(records){return records.map((r,i)=>{const coords=projectCoordinates(r);if(!coords)return null;const quality=String(getField(r,"error")||"N").toUpperCase(),invalid=quality==="S";const raw=metric(getField(r,"nivelServicio"));const level=invalid?"unknown":raw===0?"fluid":raw===1?"slow":raw===2?"retentions":raw===3?"congested":"unknown";return{id:String(getField(r,"idelem")||getField(r,"_id")||i),name:String(getField(r,"descripcion")||"Traffic measurement point"),coords,level,intensity:invalid?null:metric(getField(r,"intensidad")),load:invalid?null:metric(getField(r,"carga")),occupancy:invalid?null:metric(getField(r,"ocupacion")),quality,timestamp:getField(r,"fecha_hora")||null};}).filter(Boolean);}
+function makeMap(id){const map=L.map(id,{zoomControl:false,preferCanvas:true,minZoom:10,maxZoom:19}).setView(MADRID,12);const street=L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'});const satellite=L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",{maxZoom:18,attribution:"Tiles © Esri"});street.addTo(map);L.control.zoom({position:"bottomright"}).addTo(map);const groups={};["traffic","roads","incidents","air","weather","parking","bikes","transit","cameras","districts","routes","playback"].forEach(k=>groups[k]=L.layerGroup().addTo(map));return{map,street,satellite,groups};}
+const overview=makeMap("map-overview"),main=makeMap("map-main");state.maps=[overview,main];
+function currentMap(){return state.activeView==="overview"?overview:main;}
+function eachMap(fn){state.maps.forEach(fn);}
+function markerIcon(symbol){return L.divIcon({className:"",html:'<span class="map-feature-icon">'+escapeHTML(symbol)+'</span>',iconSize:[20,20],iconAnchor:[10,10]});}
+function addPointMarker(bundle,p,group="traffic"){const style=LEVELS[p.level]||LEVELS.unknown;const marker=L.circleMarker(p.coords,{radius:4.2,color:"#fbfcf9",weight:1.2,fillColor:style.colour,fillOpacity:.94});marker.bindPopup('<div class="sensor-popup"><div class="sensor-popup-title">'+escapeHTML(p.name)+'</div><div class="sensor-popup-line"><span>Intensity</span><strong>'+fmt(p.intensity)+' veh/h</strong></div><div class="sensor-popup-line"><span>Road load</span><strong>'+fmt(p.load)+'%</strong></div><div class="sensor-popup-status"><i style="background:'+style.colour+'"></i>'+style.label+'</div></div>');marker.on("click",()=>selectFeature({type:"traffic",id:p.id,name:p.name,point:p}));marker.addTo(bundle.groups[group]);p._markers??=[];p._markers.push(marker);}
+function renderTraffic(){eachMap(b=>b.groups.traffic.clearLayers());state.points.forEach(p=>{if(!state.filters.has(p.level))return;eachMap(b=>addPointMarker(b,p));});$("overview-map-count").textContent=fmt(state.points.length)+" traffic sensors";$("map-status").textContent=fmt(state.points.length)+" measurement points · "+fmt(state.points.filter(p=>p.level!=="unknown").length)+" classified readings");}
+function selectFeature(feature){state.selected=feature;$("inspector-title").textContent=feature.name||"Selected feature";$("save-location").disabled=false;$("alert-location").disabled=feature.type!=="traffic";const content=$("inspector-content");if(feature.type==="traffic"){const p=feature.point,lv=LEVELS[p.level];content.innerHTML='<span class="inspector-type">Traffic measurement · ID '+escapeHTML(p.id)+'</span><h3 class="inspector-feature-title">'+escapeHTML(p.name)+'</h3><span class="inspector-status">'+lv.label+'</span><div class="inspector-metrics"><div><span>INTENSITY</span><b>'+fmt(p.intensity)+'</b></div><div><span>ROAD LOAD</span><b>'+fmt(p.load)+'%</b></div><div><span>OCCUPANCY</span><b>'+fmt(p.occupancy)+'%</b></div><div><span>QUALITY FLAG</span><b>'+escapeHTML(p.quality)+'</b></div></div><p class="inspector-description">'+(p.quality==="E"?"Source flags this reading as lower quality.":p.quality==="S"?"Source marks this reading invalid.":"Latest available detector reading. Values describe this point, not every nearby road.")+'</p>';}else{content.innerHTML='<span class="inspector-type">'+escapeHTML(feature.type)+'</span><h3 class="inspector-feature-title">'+escapeHTML(feature.name||"City feature")+'</h3><p class="inspector-description">'+escapeHTML(feature.description||"Mapped location from an open geographic dataset. Live availability or status is not implied unless explicitly shown.")+'</p>';} }
+function clearFeature(){state.selected=null;$("inspector-title").textContent="Select a feature";$("inspector-content").innerHTML='<div class="inspector-empty"><span>◎</span><p>Choose a sensor, road, station or incident on the map to inspect its latest available information.</p></div>';$("save-location").disabled=true;$("alert-location").disabled=true;}
+function updateTrafficMetrics(){const pts=state.points,total=pts.length,counts={fluid:0,slow:0,retentions:0,congested:0,unknown:0};pts.forEach(p=>counts[p.level]++);const valid=total-counts.unknown;const loads=pts.map(p=>p.load).filter(v=>v!==null),intensities=pts.map(p=>p.intensity).filter(v=>v!==null);Object.entries(counts).forEach(([k,v])=>{if($(k+"-count"))$(k+"-count").textContent=fmt(v);document.querySelectorAll(".stack-"+k).forEach(el=>el.style.width=(total?v/total*100:0)+"%");});$("traffic-valid-count").textContent=fmt(valid)+" classified";$("metric-sensors").textContent=fmt(total);$("metric-sensors-sub").textContent=fmt(valid)+" with a classified service level";$("traffic-feed-state").textContent=total?"Connected":"No readings";$("score-traffic").textContent=total?Math.round((counts.fluid+counts.slow*.72+counts.retentions*.35)/total*100)+" / 100":"—";$("metric-sensors").title="Average intensity: "+fmt(intensities.length?intensities.reduce((a,b)=>a+b,0)/intensities.length:null)+" vehicles per hour";updateCityScore();}
+function average(arr){const a=arr.filter(v=>Number.isFinite(v));return a.length?a.reduce((s,v)=>s+v,0)/a.length:null;}
+function updateCityScore(){const pts=state.points,traffic=pts.length?Math.max(0,100-(pts.filter(p=>p.level==="congested").length/pts.length*100*.9+pts.filter(p=>p.level==="retentions").length/pts.length*100*.48+pts.filter(p=>p.level==="slow").length/pts.length*100*.2)):null;const aqi=state.air?.aqi??null;const airScore=aqi===null?null:Math.max(0,100-Math.min(100,aqi));const incidentPenalty=Math.min(100,state.incidents.length*4);const parts=[];if(traffic!==null)parts.push({v:traffic,w:.65});if(airScore!==null)parts.push({v:airScore,w:.25});if(pts.length)parts.push({v:100-incidentPenalty,w:.10});const totalW=parts.reduce((s,p)=>s+p.w,0),score=parts.length?Math.round(parts.reduce((s,p)=>s+p.v*p.w,0)/totalW):null;$("city-score").textContent=score===null?"—":score;$("score-track-fill").style.width=(score??0)+"%";$("score-label").textContent=score===null?"Waiting for data":score>=80?"Conditions look clear":score>=60?"Some pressure in the city":score>=40?"Elevated city pressure":"High city pressure";$("score-explanation").textContent=score===null?"Waiting for enough current readings to calculate the indicator.":"A CityPulse estimate based on available traffic, air-quality and incident data. Missing inputs are excluded and remaining weights are normalised.";$("score-air").textContent=airScore===null?"—":Math.round(airScore)+" / 100";$("score-incidents").textContent=pts.length?Math.max(0,100-incidentPenalty)+" / 100":"—";}
+function recordEvent(title,detail,type="info"){const event={at:Date.now(),title,detail,type};state.events.unshift(event);state.events=state.events.slice(0,100);store("events",state.events);renderEvents();}
+function renderEvents(){const feed=$("activity-feed"),timeline=$("timeline");if(!state.events.length){feed.innerHTML='<p class="empty-note">Activity will appear as live sources connect.</p>';timeline.innerHTML='<p class="empty-note">Events will be recorded as data refreshes.</p>';return;}feed.innerHTML=state.events.slice(0,5).map(e=>'<div class="activity-item"><i></i><div><strong>'+escapeHTML(e.title)+'</strong><small>'+escapeHTML(e.detail)+' · '+timeText(e.at)+'</small></div></div>').join("");timeline.innerHTML=state.events.slice(0,40).map(e=>'<div class="timeline-event"><time>'+timeText(e.at)+'</time><i></i><div><strong>'+escapeHTML(e.title)+'</strong><p>'+escapeHTML(e.detail)+'</p></div></div>').join("");}
+function saveSnapshot(){if(!state.points.length)return;const now=Date.now(),snap={at:now,total:state.points.length,fluid:0,slow:0,retentions:0,congested:0,unknown:0,avgLoad:average(state.points.map(p=>p.load)),avgIntensity:average(state.points.map(p=>p.intensity)),incidents:state.incidents.length,points:state.points.filter((p,i)=>i%Math.max(1,Math.floor(state.points.length/120))===0).slice(0,120).map(p=>({id:p.id,lat:p.coords[0],lon:p.coords[1],level:p.level,intensity:p.intensity}))};state.points.forEach(p=>snap[p.level]++);const last=state.history[state.history.length-1];if(!last||now-last.at>4*60*1000){state.history.push(snap);state.history=state.history.filter(x=>now-x.at<30*24*60*60*1000).slice(-2500);store("history",state.history);}renderAnalytics();}
+async function loadTraffic(){if(state.refreshBusy)return;state.refreshBusy=true;setConnection("pending","UPDATING CITY DATA");$("refresh-all").classList.add("is-loading");try{const data=await jsonp(API+"datastore_search?resource_id="+encodeURIComponent(TRAFFIC_RESOURCE)+"&limit=5000");if(!data?.success||!Array.isArray(data.result?.records))throw new Error("Unexpected traffic feed response");const next=normalizeTraffic(data.result.records);if(!next.length)throw new Error("Traffic feed returned no mappable coordinates");const previous=state.points;state.points=next;renderTraffic();updateTrafficMetrics();const now=new Date();$("updated-at").textContent="UPDATED "+now.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Madrid"});setConnection("online","CITY DATA CONNECTED");setSource("source-traffic-state","Live",true);if(previous.length){const before=previous.filter(p=>p.level==="congested").length/previous.length,after=next.filter(p=>p.level==="congested").length/next.length;if(Math.abs(after-before)>.08)recordEvent("Traffic congestion changed",Math.round((after-before)*100)+" percentage-point change in congested sensors.");}saveSnapshot();checkAlerts();}catch(e){console.warn("Traffic feed:",e);setConnection(state.points.length?"online":"error",state.points.length?"USING LAST TRAFFIC READINGS":"TRAFFIC FEED UNAVAILABLE");setSource("source-traffic-state",state.points.length?"Last reading":"Unavailable",!!state.points.length);if(!state.points.length)toast("Madrid traffic data could not be loaded. The map remains available.");}finally{state.refreshBusy=false;$("refresh-all").classList.remove("is-loading");}}
+async function loadWeatherAndAir(){const weatherURL="https://api.open-meteo.com/v1/forecast?latitude=40.4168&longitude=-3.7038&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,weather_code,wind_speed_10m,wind_direction_10m&hourly=temperature_2m,precipitation_probability,wind_speed_10m&forecast_days=3&timezone=Europe%2FMadrid";const airURL="https://air-quality-api.open-meteo.com/v1/air-quality?latitude=40.4168&longitude=-3.7038&current=pm2_5,pm10,nitrogen_dioxide,ozone,european_aqi,us_aqi&hourly=pm2_5,pm10,european_aqi&forecast_days=2&timezone=Europe%2FMadrid";const results=await Promise.allSettled([fetchJSON(weatherURL),fetchJSON(airURL)]);if(results[0].status==="fulfilled"){const c=results[0].value.current;state.weather={...c,updated:Date.now(),hourly:results[0].value.hourly};$("metric-temperature").textContent=fmt(c.temperature_2m,1)+"°";$("metric-weather-sub").textContent="Feels like "+fmt(c.apparent_temperature,1)+"° · "+weatherLabel(c.weather_code);$("weather-feed-state").textContent="Live model";$("weather-wind").textContent="Wind "+fmt(c.wind_speed_10m)+" km/h";$("source-weather-state").textContent="Live";recordEvent("Weather refreshed","Madrid model: "+fmt(c.temperature_2m,1)+"°C, wind "+fmt(c.wind_speed_10m)+" km/h.");renderWeatherMarker();}else{setSource("source-weather-state","Unavailable");$("weather-feed-state").textContent="Unavailable";}if(results[1].status==="fulfilled"){const c=results[1].value.current;state.air={...c,aqi:c.european_aqi??c.us_aqi,updated:Date.now(),hourly:results[1].value.hourly};$("metric-aqi").textContent=state.air.aqi===null?"—":fmt(state.air.aqi);$("metric-aqi-sub").textContent=aqiLabel(state.air.aqi)+" · modelled estimate";$("air-feed-state").textContent="Live model";$("air-updated").textContent="Current";$("source-air-state").textContent="Live model";$("score-air").textContent=Math.round(Math.max(0,100-Math.min(100,state.air.aqi??100)))+" / 100";recordEvent("Air-quality model refreshed","European AQI estimate: "+fmt(state.air.aqi)+".");renderAirMarker();}else{setSource("source-air-state","Unavailable");$("air-feed-state").textContent="Unavailable";}updateCityScore();}
+function weatherLabel(code){if(code===0)return"Clear";if([1,2,3].includes(code))return"Partly cloudy";if([45,48].includes(code))return"Fog";if([51,53,55,61,63,65,80,81,82].includes(code))return"Rain";if([71,73,75,77,85,86].includes(code))return"Snow";if([95,96,99].includes(code))return"Thunderstorms";return"Current conditions";}
+function aqiLabel(a){if(a===null)return"Not available";if(a<=20)return"Good";if(a<=40)return"Fair";if(a<=60)return"Moderate";if(a<=80)return"Poor";return"Very poor";}
+function renderAirMarker(){eachMap(b=>{b.groups.air.clearLayers();if(!state.air)return;const p=L.marker(MADRID,{icon:markerIcon("AQ")}).bindPopup("<b>Madrid · modelled air quality</b><br>European AQI: "+fmt(state.air.aqi)+"<br>PM2.5: "+fmt(state.air.pm2_5)+" µg/m³<br>PM10: "+fmt(state.air.pm10)+" µg/m³<br><small>Open-Meteo model estimate, not a city monitoring station.</small>");p.addTo(b.groups.air);});}
+function renderWeatherMarker(){eachMap(b=>{b.groups.weather.clearLayers();if(!state.weather)return;L.marker(MADRID,{icon:markerIcon("°")}).bindPopup("<b>Madrid · weather model</b><br>"+fmt(state.weather.temperature_2m,1)+"°C · "+weatherLabel(state.weather.weather_code)+"<br>Wind "+fmt(state.weather.wind_speed_10m)+" km/h<br>Humidity "+fmt(state.weather.relative_humidity_2m)+"%").addTo(b.groups.weather);});}
+function featureFromGeo(feature,kind){const props=feature.properties||{};const name=props.name||props.Name||props.nombre||props.title||props.description||kind;const description=Object.entries(props).filter(([k,v])=>v&&typeof v!=="object"&&!/name|title/i.test(k)).slice(0,5).map(([k,v])=>k+": "+v).join(" · ");return{name:String(name),description,properties:props};}
+function styleRoad(feature){const p=feature.properties||{},text=JSON.stringify(p).toLowerCase();let colour="#8d9d8e";if(/congest|retenci|rojo|red/.test(text))colour="#c65e54";else if(/lento|slow|amarillo|yellow/.test(text))colour="#d2a33d";else if(/fluido|green|verde/.test(text))colour="#4e956b";return{color:colour,weight:4,opacity:.88};}
+async function loadRoadLayer(){try{const {geo}=await loadKmlDataset("208223-0-trafico-intensidad-tramas","roads");state.roads=geo;eachMap(b=>{b.groups.roads.clearLayers();L.geoJSON(geo,{style:styleRoad,onEachFeature:(f,l)=>l.on("click",()=>selectFeature({type:"Traffic road segment",...featureFromGeo(f,"Traffic road"),description:featureFromGeo(f,"Traffic road").description||"Official Madrid traffic intensity road segment."}))}).addTo(b.groups.roads);});$("map-status").textContent+=" · road overlay loaded";recordEvent("Traffic road layer connected","Official Madrid KML road-intensity layer loaded.");}catch(e){console.warn("Road KML:",e);setSource("source-traffic-state","Sensors live · road layer unavailable",true);toast("Traffic road lines could not be loaded from the municipal KML feed.");}}
+async function loadIncidents(){try{const {geo}=await loadKmlDataset("208252-0-incidencias-viapublica-mapa","incidents");const features=(geo.features||[]).filter(f=>f.geometry);state.incidents=features.map((f,i)=>{const p=f.properties||{},coords=featureCentre(f);return{id:String(p.id||p.ID||p.name||i),name:String(p.name||p.Name||p.description||"Road incident"),description:String(p.description||p.Description||p.name||"Reported road incident"),coords,properties:p};}).filter(x=>x.coords);eachMap(b=>{b.groups.incidents.clearLayers();features.forEach(f=>{const props=f.properties||{},info=featureFromGeo(f,"Road incident"),layer=L.geoJSON(f,{pointToLayer:(ft,latlng)=>L.marker(latlng,{icon:markerIcon("!")}),style:{color:"#c66b53",weight:3,opacity:.9}});layer.eachLayer(l=>l.on("click",()=>selectFeature({type:"Road incident",...info})));layer.addTo(b.groups.incidents);});});const ids=new Set(state.incidents.map(i=>i.id));if(state.lastIncidentIds.size){const added=state.incidents.filter(i=>!state.lastIncidentIds.has(i.id));if(added.length)recordEvent("New road incident"+(added.length>1?"s":""),added.length+" new incident feature(s) detected.");}state.lastIncidentIds=ids;updateCityScore();setSource("source-incidents-state",state.incidents.length+" active features",true);recordEvent("Road incidents refreshed",state.incidents.length+" mapped incident features in the municipal KML feed.");}catch(e){console.warn("Incidents:",e);setSource("source-incidents-state","Unavailable");}}
+function featureCentre(f){const g=f.geometry;if(!g)return null;let coords=[];function walk(c){if(!Array.isArray(c))return;if(typeof c[0]==="number"&&typeof c[1]==="number")coords.push(c);else c.forEach(walk);}walk(g.coordinates);if(!coords.length)return null;const x=coords.reduce((s,c)=>s+c[0],0)/coords.length,y=coords.reduce((s,c)=>s+c[1],0)/coords.length;return[y,x];}
+async function loadOSM(kind){const cache=read("osm_"+kind,null);if(cache&&Date.now()-cache.at<24*3600000){state.poi[kind]=cache.items;renderPOILayer(kind);return;}const q={parking:'node["amenity"="parking"](40.25,-4.0,40.65,-3.4);way["amenity"="parking"](40.25,-4.0,40.65,-3.4);',bikes:'node["amenity"="bicycle_rental"](40.25,-4.0,40.65,-3.4);way["amenity"="bicycle_rental"](40.25,-4.0,40.65,-3.4);',transit:'node["railway"="station"](40.25,-4.0,40.65,-3.4);node["highway"="bus_stop"](40.25,-4.0,40.65,-3.4);node["public_transport"="platform"](40.25,-4.0,40.65,-3.4);',cameras:'node["highway"="speed_camera"](40.25,-4.0,40.65,-3.4);node["man_made"="surveillance"](40.25,-4.0,40.65,-3.4);'}[kind];const query='[out:json][timeout:25];('+q+');out center tags;';const url="https://overpass-api.de/api/interpreter?data="+encodeURIComponent(query);const data=await fetchJSON(url,35000);const items=(data.elements||[]).map(el=>{const t=el.tags||{},lat=el.lat??el.center?.lat,lon=el.lon??el.center?.lon;if(!lat||!lon)return null;return{lat,lon,name:t.name||t.operator||t.ref||({parking:"Parking location",bikes:"Bicycle rental station",transit:"Transport stop",cameras:"Camera location"}[kind]),tags:t};}).filter(Boolean);state.poi[kind]=items;store("osm_"+kind,{at:Date.now(),items});renderPOILayer(kind);setSource("source-"+(kind==="bikes"?"bikes":kind==="transit"?"transit":kind==="parking"?"parking":"cameras")+"-state",items.length+" mapped locations",true);}
+function renderPOILayer(kind){const symbol={parking:"P",bikes:"B",transit:"T",cameras:"C"}[kind],group=kind;eachMap(b=>{b.groups[group].clearLayers();(state.poi[kind]||[]).forEach(item=>{const type=kind==="parking"?"Parking location":kind==="bikes"?"Bike rental station":kind==="transit"?"Public transport stop":"Mapped camera / surveillance location";L.marker([item.lat,item.lon],{icon:markerIcon(symbol)}).bindPopup("<b>"+escapeHTML(item.name)+"</b><br>"+type+"<br><small>OpenStreetMap location data. Live availability or video is not implied.</small>").on("click",()=>selectFeature({type,name:item.name,description:"Mapped from OpenStreetMap. This dataset does not provide live occupancy, vehicle availability or camera video."})).addTo(b.groups[group]);});});}
+async function loadDistrictBoundaries(){try{const q='[out:json][timeout:25];relation["boundary"="administrative"]["admin_level"="9"]["name"~"Centro|Arganzuela|Retiro|Salamanca|Chamartín|Tetuán|Chamberí|Fuencarral|Moncloa|Latina|Carabanchel|Usera|Puente de Vallecas|Moratalaz|Ciudad Lineal|Hortaleza|Villaverde|Villa de Vallecas|Vicálvaro|San Blas|Barajas"](40.25,-4.0,40.65,-3.4);out body;>;out skel qt;';const data=await fetchJSON("https://overpass-api.de/api/interpreter?data="+encodeURIComponent(q),35000);const nodes=new Map((data.elements||[]).filter(e=>e.type==="node").map(e=>[e.id,[e.lat,e.lon]]));const ways=new Map((data.elements||[]).filter(e=>e.type==="way").map(e=>[e.id,e]));const relations=(data.elements||[]).filter(e=>e.type==="relation");state.districtWays=[];eachMap(b=>b.groups.districts.clearLayers());relations.forEach(rel=>{(rel.members||[]).filter(m=>m.type==="way").forEach(m=>{const way=ways.get(m.ref);if(!way)return;const coords=(way.nodes||[]).map(id=>nodes.get(id)).filter(Boolean);if(coords.length<2)return;const closed=coords.length>3&&coords[0][0]===coords[coords.length-1][0]&&coords[0][1]===coords[coords.length-1][1];if(closed){state.districtWays.push({name:rel.tags?.name||"District",coords});eachMap(b=>L.polygon(coords,{className:"district-outline",color:"#66866a",weight:1.1,fillOpacity:.025}).bindTooltip(rel.tags?.name||"District").addTo(b.groups.districts));}else eachMap(b=>L.polyline(coords,{color:"#66866a",weight:1,dashArray:"4 5",opacity:.75}).addTo(b.groups.districts));});});recordEvent("District boundaries loaded","Administrative boundaries retrieved from OpenStreetMap.");}catch(e){console.warn("District boundaries:",e);toast("District boundary data is temporarily unavailable.");}}
+function pointInPolygon(point,poly){let inside=false;for(let i=0,j=poly.length-1;i<poly.length;j=i++){const xi=poly[i][1],yi=poly[i][0],xj=poly[j][1],yj=poly[j][0],intersect=((yi>point[0])!==(yj>point[0]))&&(point[1]<(xj-xi)*(point[0]-yi)/(yj-yi+1e-12)+xi);if(intersect)inside=!inside;}return inside;}
+function districtOf(p){const poly=state.districtWays.find(d=>pointInPolygon(p.coords,d.coords));if(poly)return poly.name;let best=null,dist=Infinity;Object.entries(AREAS).filter(([k])=>k!=="madrid").forEach(([k,a])=>{const d=Math.hypot((p.coords[0]-a.centre[0])*111,(p.coords[1]-a.centre[1])*85);if(d<dist){dist=d;best=a.name;}});return best||"Unassigned";}
+function renderDistricts(){const chips=$("district-chips"),select=$("district-select"),dir=$("district-directory");const entries=Object.entries(AREAS).filter(([k])=>k!=="madrid");chips.innerHTML=entries.map(([k,a])=>'<button class="district-chip" data-district="'+k+'">'+escapeHTML(a.name)+'</button>').join("");select.innerHTML='<option value="">All Madrid</option>'+entries.map(([k,a])=>'<option value="'+k+'">'+escapeHTML(a.name)+'</option>').join("");dir.innerHTML=entries.map(([k,a])=>'<label><input type="checkbox" value="'+k+'"> '+escapeHTML(a.name)+'</label>').join("");document.querySelectorAll("[data-district]").forEach(b=>b.addEventListener("click",()=>goDistrict(b.dataset.district)));dir.querySelectorAll("input").forEach(i=>i.addEventListener("change",()=>{i.checked?state.districtSelection.add(i.value):state.districtSelection.delete(i.value);}));}
+function goDistrict(k){const a=AREAS[k]||AREAS.madrid;main.map.flyTo(a.centre,a.zoom,{duration:.7});overview.map.flyTo(a.centre,a.zoom,{duration:.7});$("district-select").value=k==="madrid"?"":k;document.querySelectorAll(".district-chip").forEach(b=>b.classList.toggle("selected",b.dataset.district===k));}
+function renderDistrictAnalytics(){const groups={};state.points.forEach(p=>{const name=districtOf(p);(groups[name]??=[]).push(p);});const rows=Object.entries(groups).map(([name,arr])=>({name,congestion:average(arr.map(p=>({fluid:0,slow:25,retentions:65,congested:100,unknown:null}[p.level])).filter(v=>v!==null)),count:arr.length,load:average(arr.map(p=>p.load))})).sort((a,b)=>(b.congestion||0)-(a.congestion||0));$("district-comparison").innerHTML=rows.slice(0,12).map(r=>'<div class="compare-row"><span>'+escapeHTML(r.name)+'</span><div class="compare-track"><i style="width:'+(r.congestion||0)+'%"></i></div><b>'+fmt(r.congestion,0)+'</b></div>').join("")||'<p class="empty-note">Waiting for traffic readings.</p>';const hot=[...state.points].filter(p=>p.intensity!==null).sort((a,b)=>b.intensity-a.intensity).slice(0,7);$("hotspot-list").innerHTML=hot.map((p,i)=>'<div class="hotspot-row"><span>'+escapeHTML(p.name)+'</span><div class="compare-track"><i style="width:'+Math.min(100,p.intensity/(hot[0]?.intensity||1)*100)+'%;background:var(--retentions)"></i></div><b>'+fmt(p.intensity)+'</b></div>').join("")||'<p class="empty-note">Waiting for traffic readings.</p>';}
+function renderAnalytics(){const hours=Number($("history-range").value||24),cut=Date.now()-hours*3600000,hist=state.history.filter(s=>s.at>=cut);$("history-count").textContent=hist.length+" snapshots · this browser";$("history-empty").classList.toggle("hidden",hist.length>1);if(state.chart)state.chart.destroy();if(window.Chart){state.chart=new Chart($("traffic-history-chart"),{type:"line",data:{labels:hist.map(s=>new Date(s.at).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit",day:"2-digit",month:"short"})),datasets:[{label:"Average road load",data:hist.map(s=>s.avgLoad),borderColor:"#64876a",backgroundColor:"#64876a18",fill:true,tension:.28,pointRadius:0,borderWidth:2},{label:"Congested sensors (%)",data:hist.map(s=>s.total?s.congested/s.total*100:null),borderColor:"#c66b5b",backgroundColor:"transparent",tension:.28,pointRadius:0,borderWidth:1.5}]},options:{responsive:true,maintainAspectRatio:false,interaction:{intersect:false,mode:"index"},plugins:{legend:{labels:{boxWidth:8,usePointStyle:true,font:{size:9}}}},scales:{x:{ticks:{maxTicksLimit:8,font:{size:8}},grid:{display:false}},y:{beginAtZero:true,ticks:{font:{size:8}},grid:{color:"rgba(120,135,120,.12)"}}}}});}renderDistrictAnalytics();const needed=24;if(hist.length>=needed){const tail=hist.slice(-6),prev=hist.slice(-12,-6),a=average(tail.map(s=>s.avgLoad)),b=average(prev.map(s=>s.avgLoad)),delta=a!==null&&b!==null?a-b:0;$("forecast-content").innerHTML='<strong class="forecast-number">'+(delta>3?"↑":delta< -3?"↓":"→")+'</strong><span>Recent local road-load trend is '+(delta>3?"increasing":delta< -3?"easing":"broadly stable")+'. Average load changed by '+fmt(Math.abs(delta),1)+' points across the latest observation windows. This is a simple trend indicator, not an AI or official forecast.</span>';}else{$("forecast-content").innerHTML='<strong class="forecast-number">'+hist.length+'/'+needed+'</strong><span>Snapshots collected. At least '+needed+' are needed for a basic trend estimate. Keep CityPulse open to build a local time series.</span>';}const range=$("playback-range");range.max=Math.max(0,state.history.length-1);range.value=state.playIndex=Math.min(state.playIndex,Number(range.max));$("playback-time").textContent=state.history.length?timeText(state.history[state.playIndex].at):"No observations yet";}
+function renderPlayback(){const snap=state.history[state.playIndex];if(!snap){$("playback-time").textContent="No observations yet";return;}$("playback-time").textContent=timeText(snap.at)+" · "+fmt(snap.total)+" sensors";eachMap(b=>{b.groups.playback.clearLayers();snap.points.forEach(p=>L.circleMarker([p.lat,p.lon],{radius:3.8,color:"#fff",weight:1,fillColor:LEVELS[p.level]?.colour||"#999",fillOpacity:.9}).bindTooltip("Historical snapshot · "+escapeHTML(p.level)).addTo(b.groups.playback));});}
+function playPause(){if(state.playTimer){clearInterval(state.playTimer);state.playTimer=null;$("playback-toggle").textContent="▶ Play";return;}if(state.history.length<2){toast("More traffic snapshots are needed for playback.");return;}$("playback-toggle").textContent="Ⅱ Pause";const speed=Number($("playback-speed").value);state.playTimer=setInterval(()=>{state.playIndex=(state.playIndex+1)%state.history.length;$("playback-range").value=state.playIndex;renderPlayback();},1200/speed);}
+function renderDistrictDirectoryFilter(){const q=$("district-filter").value.toLowerCase();document.querySelectorAll("#district-directory label").forEach(el=>el.style.display=el.textContent.toLowerCase().includes(q)?"flex":"none");}
+function renderSaved(){const el=$("saved-list");el.innerHTML=state.saved.length?state.saved.map((s,i)=>'<div class="saved-place"><button data-saved="'+i+'">'+escapeHTML(s.name)+'</button><button data-remove-saved="'+i+'" aria-label="Remove saved place">×</button></div>').join(""):'<p class="empty-note">Your saved locations will appear here.</p>';el.querySelectorAll("[data-saved]").forEach(b=>b.addEventListener("click",()=>{const s=state.saved[Number(b.dataset.saved)];if(s.coords)main.map.flyTo(s.coords,15);}));el.querySelectorAll("[data-remove-saved]").forEach(b=>b.addEventListener("click",()=>{state.saved.splice(Number(b.dataset.removeSaved),1);store("saved",state.saved);renderSaved();}));}
+function checkAlerts(){state.alerts.forEach(alert=>{const p=state.points.find(x=>x.id===alert.sensorId);if(!p)return;const rank=LEVELS[p.level].rank;if(rank>=alert.thresholdRank&&!alert.triggered){alert.triggered=true;store("alerts",state.alerts);toast("Traffic alert: "+p.name+" is now "+LEVELS[p.level].label.toLowerCase()+".");if(Notification.permission==="granted")new Notification("CityPulse traffic alert",{body:p.name+" · "+LEVELS[p.level].label});recordEvent("Traffic alert triggered",p.name+" is "+LEVELS[p.level].label+".","alert");}else if(rank<alert.thresholdRank)alert.triggered=false;});store("alerts",state.alerts);}
+function addAlert(){if(state.selected?.type!=="traffic")return;const p=state.selected.point;const exists=state.alerts.some(a=>a.sensorId===p.id);if(exists){toast("An alert already exists for this sensor.");return;}state.alerts.push({sensorId:p.id,name:p.name,thresholdRank:2,triggered:false});store("alerts",state.alerts);toast("Alert created for queues or heavier traffic.");}
+function saveSelected(){if(!state.selected)return;const f=state.selected,coords=f.point?.coords||f.coords;if(state.saved.some(s=>s.name===f.name)){toast("This place is already saved.");return;}state.saved.push({name:f.name,type:f.type,coords:coords||null,id:f.id||null});store("saved",state.saved);renderSaved();toast("Location saved in this browser.");}
+function pointToSegmentDistance(p,a,b){const latScale=111000,lonScale=85000,px=p[1]*lonScale,py=p[0]*latScale,ax=a[1]*lonScale,ay=a[0]*latScale,bx=b[1]*lonScale,by=b[0]*latScale,dx=bx-ax,dy=by-ay,t=Math.max(0,Math.min(1,((px-ax)*dx+(py-ay)*dy)/(dx*dx+dy*dy||1)));return Math.hypot(px-(ax+t*dx),py-(ay+t*dy));}
+function routeSensorStats(coords){const nearby=state.points.filter(p=>coords.some((c,i)=>i%Math.max(1,Math.floor(coords.length/30))===0&&pointToSegmentDistance(p.coords,c,c)<350));return{count:nearby.length,congestion:nearby.length?Math.round(nearby.filter(p=>p.level==="congested"||p.level==="retentions").length/nearby.length*100):null};}
+async function geocode(q){const data=await fetchJSON("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=es&q="+encodeURIComponent(q+", Madrid, Spain"));if(!data.length)throw new Error("Could not find "+q);return[Number(data[0].lat),Number(data[0].lon)];}
+async function compareRoutes(){const from=$("route-from").value.trim(),to=$("route-to").value.trim();if(!from||!to){toast("Enter both a starting point and destination.");return;}const result=$("route-results");result.innerHTML='<p class="empty-note">Finding places and comparing route options…</p>';try{const [a,b]=await Promise.all([geocode(from),geocode(to)]);const url="https://router.project-osrm.org/route/v1/driving/"+a[1]+","+a[0]+";"+b[1]+","+b[0]+"?overview=full&geometries=geojson&alternatives=3&steps=false";const data=await fetchJSON(url);if(data.code!=="Ok")throw new Error("Routing service returned no route");state.routeLayers.forEach(l=>eachMap(m=>m.groups.routes.removeLayer(l)));state.routeLayers=[];const routes=data.routes.slice(0,3);routes.forEach((r,i)=>{const coords=r.geometry.coordinates.map(c=>[c[1],c[0]]),stats=routeSensorStats(coords),layer=L.polyline(coords,{color:["#557f61","#c08a42","#6b8da0"][i],weight:i===0?5:3,opacity:i===0?.9:.65,dashArray:i?"6 5":null});state.routeLayers.push(layer);eachMap(m=>layer.addTo(m.groups.routes));r._stats=stats;});result.innerHTML=routes.map((r,i)=>'<div class="route-option"><div><strong>Option '+(i+1)+'</strong><small>'+fmt(r.distance/1000,1)+' km · '+r._stats.count+' nearby sensors · '+(r._stats.congestion===null?"No traffic coverage":r._stats.congestion+"% queues/congestion")+'</small></div><b>'+Math.round(r.duration/60)+' min</b><span class="subtle-tag">'+(i===0?"Fastest estimate":"Alternative")+'</span></div>').join("")+'<p class="small muted">Times come from OpenStreetMap-based routing and do not include live traffic. Sensor proximity is an indicative overlay, not a route-specific congestion calculation.</p>';main.map.fitBounds(L.featureGroup(state.routeLayers).getBounds().pad(.12));}catch(e){result.innerHTML='<p class="empty-note">'+escapeHTML(e.message||"Route comparison failed")+'. The geocoder or routing service may be temporarily unavailable.</p>';}}
+function setupTabs(){document.querySelectorAll("[data-view]").forEach(b=>b.addEventListener("click",()=>showView(b.dataset.view)));document.querySelectorAll("[data-go]").forEach(b=>b.addEventListener("click",()=>showView(b.dataset.go)));document.querySelectorAll("[data-layer-go]").forEach(b=>b.addEventListener("click",()=>{showView("map");const k=b.dataset.layerGo;const input=document.querySelector('[data-layer="'+k+'"]');if(input){input.checked=true;toggleLayer(k,true);}}));}
+function showView(name){state.activeView=name;document.querySelectorAll(".view-panel").forEach(p=>p.classList.toggle("active",p.id==="view-"+name));document.querySelectorAll(".nav-tab").forEach(b=>b.classList.toggle("active",b.dataset.view===name));if(name==="map"||name==="overview"){setTimeout(()=>state.maps.forEach(b=>b.map.invalidateSize()),100);}if(name==="analytics")renderAnalytics();}
+function toggleLayer(key,on){state.layers[key]=on;eachMap(b=>{const g=b.groups[key];if(on){if(!b.map.hasLayer(g))g.addTo(b.map);}else b.map.removeLayer(g);});if(on&&["parking","bikes","transit","cameras"].includes(key)&&!state.poi[key].length)loadOSM(key).catch(e=>{console.warn(key,e);toast("Could not load "+key+" locations right now.");});if(key==="roads"&&on&&!state.roads)loadRoadLayer();if(key==="incidents"&&on&&!state.incidents.length)loadIncidents();if(key==="districts"&&on&&!state.districtWays.length)loadDistrictBoundaries();if(key==="air"&&on)renderAirMarker();if(key==="weather"&&on)renderWeatherMarker();}
+function setupMapControls(){document.querySelectorAll("[data-base]").forEach(btn=>btn.addEventListener("click",()=>{const next=btn.dataset.base;if(next===state.base)return;eachMap(b=>{b.map.removeLayer(state.base==="street"?b.street:b.satellite);(next==="street"?b.street:b.satellite).addTo(b.map);});state.base=next;document.querySelectorAll("[data-base]").forEach(x=>x.classList.toggle("active",x.dataset.base===next));}));document.querySelectorAll("[data-layer]").forEach(i=>i.addEventListener("change",()=>toggleLayer(i.dataset.layer,i.checked)));$("district-select").addEventListener("change",e=>goDistrict(e.target.value||"madrid"));$("overview-map-reset").addEventListener("click",()=>goDistrict("madrid"));$("clear-selection").addEventListener("click",clearFeature);$("save-location").addEventListener("click",saveSelected);$("alert-location").addEventListener("click",addAlert);$("locate-search").addEventListener("click",searchPlace);$("place-search").addEventListener("keydown",e=>{if(e.key==="Enter")searchPlace();});}
+async function searchPlace(){const q=$("place-search").value.trim();if(!q)return;const sensor=state.points.find(p=>p.name.toLowerCase().includes(q.toLowerCase())||p.id===q);if(sensor){main.map.flyTo(sensor.coords,16);selectFeature({type:"traffic",id:sensor.id,name:sensor.name,point:sensor});return;}try{const coords=await geocode(q);main.map.flyTo(coords,16);L.marker(coords).addTo(main.groups.routes).bindPopup(escapeHTML(q)).openPopup();}catch(e){toast(e.message||"Location not found.");}}
+function setupSettings(){const modal=$("settings-modal");$("settings-open").addEventListener("click",()=>{modal.hidden=false;$("emt-key").value=state.settings.emtKey;$("auto-refresh").checked=state.settings.autoRefresh;$("dark-mode").checked=state.settings.dark;});$("settings-close").addEventListener("click",()=>modal.hidden=true);modal.addEventListener("click",e=>{if(e.target===modal)modal.hidden=true;});$("save-settings").addEventListener("click",()=>{state.settings={emtKey:$("emt-key").value.trim(),autoRefresh:$("auto-refresh").checked,dark:$("dark-mode").checked};store("settings",state.settings);document.body.classList.toggle("dark-mode",state.settings.dark);if(state.refreshTimer)clearInterval(state.refreshTimer);if(state.settings.autoRefresh)state.refreshTimer=setInterval(refreshSources,5*60*1000);$("settings-feedback").textContent="Preferences saved in this browser.";toast("Settings saved.");});$("clear-history").addEventListener("click",()=>{if(!confirm("Clear all CityPulse traffic history and activity stored in this browser?"))return;state.history=[];state.events=[];store("history",[]);store("events",[]);renderEvents();renderAnalytics();toast("Local history cleared.");});$("enable-notifications").addEventListener("click",async()=>{if(!("Notification"in window)){toast("Browser notifications are not supported here.");return;}const permission=await Notification.requestPermission();$("settings-feedback").textContent=permission==="granted"?"Browser notifications enabled.":"Notification permission was not granted.";});}
+function exportHistory(){const rows=[["timestamp","sensors","fluid","slow","queues","congested","unknown","average_load","average_intensity","incidents"],...state.history.map(s=>[new Date(s.at).toISOString(),s.total,s.fluid,s.slow,s.retentions,s.congested,s.unknown,s.avgLoad,s.avgIntensity,s.incidents])];const csv=rows.map(r=>r.map(v=>'"'+String(v??"").replace(/"/g,'""')+'"').join(",")).join("\n");const a=document.createElement("a"),url=URL.createObjectURL(new Blob([csv],{type:"text/csv"}));a.href=url;a.download="citypulse-madrid-history.csv";a.click();URL.revokeObjectURL(url);}
+function setupAnalytics(){ $("history-range").addEventListener("change",renderAnalytics);$("export-history").addEventListener("click",exportHistory);$("playback-range").addEventListener("input",e=>{state.playIndex=Number(e.target.value);renderPlayback();});$("playback-toggle").addEventListener("click",playPause);$("playback-speed").addEventListener("change",()=>{if(state.playTimer){playPause();playPause();}});$("district-filter").addEventListener("input",renderDistrictDirectoryFilter);$("compare-districts").addEventListener("click",compareDistrictSelection);}
+function compareDistrictSelection(){const names=[...state.districtSelection].map(k=>AREAS[k].name);if(names.length<2){toast("Select at least two districts to compare.");return;}const stats=names.map(name=>{const p=state.points.filter(x=>districtOf(x)===name);return{name,count:p.length,load:average(p.map(x=>x.load)),congested:p.length?Math.round(p.filter(x=>x.level==="congested"||x.level==="retentions").length/p.length*100):null};});$("district-compare-result").hidden=false;$("district-compare-result").innerHTML="<b>Selected district comparison</b><br>"+stats.map(s=>escapeHTML(s.name)+": "+fmt(s.count)+" sensors · "+fmt(s.load)+" average load · "+(s.congested===null?"No readings":s.congested+"% queues/congestion")).join("<br>");}
+function setupSearchShortcut(){document.addEventListener("keydown",e=>{if(e.key==="/"&&!["INPUT","TEXTAREA","SELECT"].includes(document.activeElement.tagName)){e.preventDefault();$("place-search").focus();}if(e.key==="Escape"&&$("settings-modal").hidden===false)$("settings-modal").hidden=true;});}
+async function refreshSources(){await loadTraffic();await Promise.allSettled([loadWeatherAndAir(),loadIncidents()]);}
+function init(){state.history=read("history",[]);state.events=read("events",[]);state.saved=read("saved",[]);state.alerts=read("alerts",[]);state.settings={...state.settings,...read("settings",{})};document.body.classList.toggle("dark-mode",state.settings.dark);$("auto-refresh").checked=state.settings.autoRefresh;renderDistricts();renderEvents();renderSaved();setupTabs();setupMapControls();setupSettings();setupAnalytics();setupSearchShortcut();localTime();setInterval(localTime,15000);loadTraffic();loadWeatherAndAir();loadIncidents();if(state.settings.autoRefresh)state.refreshTimer=setInterval(refreshSources,5*60*1000);setTimeout(()=>state.maps.forEach(b=>b.map.invalidateSize()),300);window.addEventListener("pagehide",()=>{if(state.refreshTimer)clearInterval(state.refreshTimer);if(state.playTimer)clearInterval(state.playTimer);});$("refresh-all").addEventListener("click",refreshSources);$("route-search").addEventListener("click",compareRoutes);$("district-chips").addEventListener("click",e=>{const b=e.target.closest("[data-district]");if(b){showView("map");goDistrict(b.dataset.district);}});$("route-from").addEventListener("keydown",e=>{if(e.key==="Enter")compareRoutes();});$("route-to").addEventListener("keydown",e=>{if(e.key==="Enter")compareRoutes();});}
+init();
 })();
