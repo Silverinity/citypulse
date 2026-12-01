@@ -41,6 +41,7 @@ test("map layer controls and shortcuts are valid", () => {
 test("new data-health and official-air panels have render targets", () => {
   assert.match(html, /id="source-health-list"/);
   assert.match(html, /id="official-air-list"/);
+  assert.match(html, /id="rush-hour-chart"/);
   assert.match(app, /function renderSourceHealth/);
   assert.match(app, /function renderOfficialAirList/);
 });
