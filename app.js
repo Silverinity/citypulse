@@ -1,7 +1,7 @@
 (() => {
   "use strict";
 
-  const CONFIG = {
+  if (window.proj4) {\n    window.proj4.defs("EPSG:25830", "+proj=utm +zone=30 +ellps=GRS80 +units=m +no_defs +type=crs");\n  }\n\n  const CONFIG = {
     centre: [40.4168, -3.7038],
     trafficResource: "202087-0-trafico-intensidad",
     api: "https://datos.madrid.es/api/3/action/datastore_search",
